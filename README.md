@@ -1,4 +1,17 @@
-# Welcome to your organization's demo respository
-This code repository (or "repo") is designed to demonstrate the best GitHub has to offer with the least amount of noise.
+# HomeClusterClient
 
-The repo includes an `index.html` file (so it can render a web page), two GitHub Actions workflows, and a CSS stylesheet dependency.
+Minimal standalone client workspace for Home Cluster.
+
+Current layout:
+
+- `termux/`: runnable Python terminal client that can connect to the home scheduler and send typed text as `CLIENT_REQUEST`
+- `android/`: reserved for a future Android-native client
+- `ios/`: reserved for a future iOS-native client
+
+Quick start:
+
+```bash
+python termux/client.py 192.168.1.148 --port 52020
+```
+
+The current scheduler behavior is intentionally minimal: each typed line is sent to `main_node` and the scheduler replies with an empty `CLIENT_RESPONSE`.
