@@ -7,10 +7,12 @@ import socket
 import struct
 from dataclasses import dataclass
 
+from constants import DEFAULT_MAX_PROTOBUF_MESSAGE_SIZE, HOME_CLIENT_NAME
+
 FRAME_HEADER = struct.Struct("!I")
 WIRE_VARINT = 0
 WIRE_LENGTH_DELIMITED = 2
-MAX_MESSAGE_SIZE = 65536
+MAX_MESSAGE_SIZE = DEFAULT_MAX_PROTOBUF_MESSAGE_SIZE
 
 
 class MessageKind(enum.IntEnum):
@@ -312,7 +314,7 @@ def recv_message(sock: socket.socket, max_size: int = MAX_MESSAGE_SIZE) -> Runti
     return parse_envelope(payload)
 
 
-def build_client_join(client_name: str) -> RuntimeEnvelope:
+def build_client_join(client_name: str = HOME_CLIENT_NAME) -> RuntimeEnvelope:
     return RuntimeEnvelope(kind=MessageKind.CLIENT_JOIN, client_join=ClientJoin(client_name=client_name))
 
 
