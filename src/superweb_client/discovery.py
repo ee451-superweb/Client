@@ -1,13 +1,12 @@
-"""Client-local mDNS discovery flow for finding the home scheduler."""
+"""Client-side discovery flow helpers."""
 
 from __future__ import annotations
 
 import socket
 import struct
 import time
-from dataclasses import dataclass
 
-from constants import (
+from .constants import (
     DEFAULT_BUFFER_SIZE,
     DEFAULT_DISCOVERY_ATTEMPTS,
     DEFAULT_DISCOVERY_PORT,
@@ -16,19 +15,13 @@ from constants import (
     DEFAULT_MULTICAST_GROUP,
     DEFAULT_MULTICAST_TTL,
 )
-from protocol import build_discover_message, parse_announce_message
-
-
-@dataclass(slots=True)
-class DiscoveryResult:
-    success: bool
-    peer_address: str | None = None
-    peer_port: int | None = None
-    source: str = "discovery"
-    message: str = ""
+from .types import DiscoveryResult
+from .wire.discovery import build_discover_message, parse_announce_message
 
 
 def create_udp_socket(*, reuse_addr: bool = True, reuse_port: bool = False) -> socket.socket:
+    """Create one UDP socket for client-side discovery."""
+
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
     if reuse_addr:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -38,10 +31,14 @@ def create_udp_socket(*, reuse_addr: bool = True, reuse_port: bool = False) -> s
 
 
 def set_socket_timeout(sock: socket.socket, timeout: float) -> None:
+    """Apply a timeout to one socket."""
+
     sock.settimeout(timeout)
 
 
 def configure_multicast_sender(sock: socket.socket, ttl: int, interface_ip: str = "") -> None:
+    """Configure one UDP socket for client multicast sends."""
+
     if not 0 <= ttl <= 255:
         raise ValueError("multicast TTL must be between 0 and 255")
     sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, struct.pack("B", ttl))
@@ -50,6 +47,8 @@ def configure_multicast_sender(sock: socket.socket, ttl: int, interface_ip: str 
 
 
 def safe_close(sock: socket.socket | None) -> None:
+    """Best-effort socket close."""
+
     if sock is None:
         return
     try:
@@ -59,6 +58,8 @@ def safe_close(sock: socket.socket | None) -> None:
 
 
 def resolve_local_ip(remote_host: str = "8.8.8.8", remote_port: int = 80) -> str:
+    """Resolve the preferred outbound IPv4 address."""
+
     probe = None
     try:
         probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -71,6 +72,8 @@ def resolve_local_ip(remote_host: str = "8.8.8.8", remote_port: int = 80) -> str
 
 
 def resolve_multicast_interface_ip(group: str, port: int) -> str:
+    """Resolve the interface IP to use for multicast sends."""
+
     primary_ip = resolve_local_ip()
     if not primary_ip.startswith("127."):
         return primary_ip
@@ -87,6 +90,8 @@ def create_sender(
     multicast_ttl: int,
     discovery_timeout: float,
 ) -> socket.socket:
+    """Create a sender socket for one discovery attempt."""
+
     sock = create_udp_socket(reuse_addr=False)
     sock.bind(("", 0))
     interface_ip = resolve_multicast_interface_ip(multicast_group, udp_port)
@@ -96,10 +101,14 @@ def create_sender(
 
 
 def send_discover(sock: socket.socket, *, multicast_group: str, udp_port: int, node_name: str) -> None:
+    """Send one mDNS discover query."""
+
     sock.sendto(build_discover_message(node_name), (multicast_group, udp_port))
 
 
 def recv_packet(sock: socket.socket, buffer_size: int) -> tuple[tuple[str, int], bytes] | None:
+    """Receive one UDP packet or return `None` on timeout."""
+
     try:
         data, addr = sock.recvfrom(buffer_size)
     except socket.timeout:
@@ -108,6 +117,8 @@ def recv_packet(sock: socket.socket, buffer_size: int) -> tuple[tuple[str, int],
 
 
 def recv_announce(sock: socket.socket, *, buffer_size: int) -> DiscoveryResult:
+    """Wait for one matching announce message."""
+
     original_timeout = sock.gettimeout()
     deadline = None if original_timeout is None else time.monotonic() + original_timeout
 
@@ -133,13 +144,13 @@ def recv_announce(sock: socket.socket, *, buffer_size: int) -> DiscoveryResult:
                 peer_address=payload.host,
                 peer_port=payload.port,
                 source="mdns",
-                message=f"Received scheduler announcement from {payload.node_name} via {addr[0]}:{addr[1]}.",
+                message=f"Received main-node announcement from {payload.node_name} via {addr[0]}:{addr[1]}.",
             )
     finally:
         sock.settimeout(original_timeout)
 
 
-def discover_scheduler(
+def discover_main_node(
     node_name: str,
     *,
     multicast_group: str = DEFAULT_MULTICAST_GROUP,
@@ -150,6 +161,8 @@ def discover_scheduler(
     buffer_size: int = DEFAULT_BUFFER_SIZE,
     multicast_ttl: int = DEFAULT_MULTICAST_TTL,
 ) -> DiscoveryResult:
+    """Try multiple mDNS discovery attempts and return the first main-node result."""
+
     if discovery_attempts <= 0:
         return DiscoveryResult(success=False, source="mdns", message="Discovery attempts must be greater than zero.")
 
@@ -186,3 +199,4 @@ def discover_scheduler(
             time.sleep(discovery_retry_delay)
 
     return last_result
+

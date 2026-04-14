@@ -1,0 +1,40 @@
+"""Deterministic 32K request-vector generation for clients."""
+
+from __future__ import annotations
+
+from ..float32_codec import unpack_float32_bytes
+from .spec import DEFAULT_VECTOR_SEED, RequestVectorSpec, build_request_vector_spec
+from .splitmix import float32_chunk_from_counter
+
+
+def generate_request_vector_bytes(
+    spec: RequestVectorSpec,
+    *,
+    seed: int = DEFAULT_VECTOR_SEED,
+) -> bytes:
+    """Generate one deterministic request vector as little-endian float32 bytes."""
+
+    return bytes(float32_chunk_from_counter(spec.length, 0, seed))
+
+
+def generate_request_vector_values(
+    spec: RequestVectorSpec,
+    *,
+    seed: int = DEFAULT_VECTOR_SEED,
+) -> list[float]:
+    """Generate one deterministic request vector as Python floats."""
+
+    return unpack_float32_bytes(generate_request_vector_bytes(spec, seed=seed))
+
+
+def generate_default_request_vector_bytes(*, seed: int = DEFAULT_VECTOR_SEED) -> bytes:
+    """Generate the default 32K request vector as bytes."""
+
+    return generate_request_vector_bytes(build_request_vector_spec(), seed=seed)
+
+
+def generate_default_request_vector_values(*, seed: int = DEFAULT_VECTOR_SEED) -> list[float]:
+    """Generate the default 32K request vector as Python floats."""
+
+    return generate_request_vector_values(build_request_vector_spec(), seed=seed)
+
