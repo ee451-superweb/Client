@@ -1,4 +1,4 @@
-"""Client-local protobuf wire-format helpers for the superweb-cluster TCP runtime."""
+﻿"""Client-local protobuf wire-format helpers for the superweb-cluster TCP runtime."""
 
 from __future__ import annotations
 
@@ -6,13 +6,19 @@ import enum
 import socket
 import struct
 import time
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass
 
+from superweb_client.types import ComputeHardwarePerformance, ComputePerformanceSummary, HardwareProfile, MethodPerformanceSummary
 from superweb_client.constants import (
     MAIN_NODE_NAME,
+    METHOD_FIXED_MATRIX_VECTOR_MULTIPLICATION,
+    METHOD_SPATIAL_CONVOLUTION,
     RUNTIME_MSG_CLIENT_JOIN,
+    RUNTIME_MSG_CLIENT_INFO_REPLY,
+    RUNTIME_MSG_CLIENT_INFO_REQUEST,
     RUNTIME_MSG_CLIENT_REQUEST,
     RUNTIME_MSG_CLIENT_RESPONSE,
+    RUNTIME_MSG_ARTIFACT_RELEASE,
     RUNTIME_MSG_HEARTBEAT,
     RUNTIME_MSG_HEARTBEAT_OK,
     RUNTIME_MSG_REGISTER_OK,
@@ -21,16 +27,20 @@ from superweb_client.constants import (
     RUNTIME_MSG_TASK_ASSIGN,
     RUNTIME_MSG_TASK_FAIL,
     RUNTIME_MSG_TASK_RESULT,
+    RUNTIME_MSG_WORKER_UPDATE,
     SUPERWEB_CLIENT_NAME,
 )
 from superweb_client.tracing import trace_function
-from superweb_client.types import ComputeHardwarePerformance, ComputePerformanceSummary, HardwareProfile
+from superweb_client.wire.control_plane_message import ArtifactDescriptor
+from superweb_client.wire.runtime_codec import encode_envelope, parse_envelope
 
 FRAME_HEADER = struct.Struct("!I")
-DOUBLE_LE = struct.Struct("<d")
-WIRE_64BIT = 1
-WIRE_VARINT = 0
-WIRE_LENGTH_DELIMITED = 2
+
+
+def _initvar_or_default(value, default):
+    """Recover InitVar defaults when a compatibility property shadows the field name."""
+
+    return default if isinstance(value, property) else value
 
 
 class MessageKind(enum.IntEnum):
@@ -48,6 +58,10 @@ class MessageKind(enum.IntEnum):
     TASK_ACCEPT = 9
     TASK_FAIL = 10
     TASK_RESULT = 11
+    ARTIFACT_RELEASE = 12
+    WORKER_UPDATE = 13
+    CLIENT_INFO_REQUEST = 14
+    CLIENT_INFO_REPLY = 15
 
 
 @dataclass(slots=True)
@@ -84,6 +98,7 @@ class HeartbeatOk:
     node_name: str
     heartbeat_unix_time_ms: int
     received_unix_time_ms: int
+    active_task_ids: tuple[str, ...] = ()
 
 
 @dataclass(slots=True)
@@ -94,8 +109,116 @@ class ClientJoin:
 
 
 @dataclass(slots=True)
+class ClientInfoRequest:
+    """Periodic liveness/info poll sent from one client to the main node."""
+
+    client_id: str
+    client_name: str
+    timestamp_ms: int
+
+
+@dataclass(slots=True)
+class ClientInfoReply:
+    """Main-node response describing whether one client still owns active work."""
+
+    client_id: str
+    request_timestamp_ms: int
+    reply_timestamp_ms: int
+    timeout_ms: int
+    has_active_tasks: bool
+    active_request_ids: tuple[str, ...] = ()
+
+
+@dataclass(slots=True)
+class FixedMatrixVectorRequestPayload:
+    """Method-specific request payload for fixed-matrix vector multiplication."""
+
+    vector_length: int = 0
+    vector_data: bytes = b""
+
+
+@dataclass(slots=True)
+class SpatialConvolutionRequestPayload:
+    """Method-specific request payload for spatial convolution."""
+
+    tensor_h: int = 0
+    tensor_w: int = 0
+    channels_in: int = 0
+    channels_out: int = 0
+    kernel_size: int = 0
+    padding: int = 0
+    stride: int = 1
+
+
+@dataclass(slots=True)
+class FixedMatrixVectorTaskPayload:
+    """Method-specific task payload for fixed-matrix vector multiplication."""
+
+    row_start: int = 0
+    row_end: int = 0
+    vector_length: int = 0
+    vector_data: bytes = b""
+
+
+@dataclass(slots=True)
+class SpatialConvolutionTaskPayload:
+    """Method-specific task payload for spatial convolution."""
+
+    start_oc: int = 0
+    end_oc: int = 0
+    tensor_h: int = 0
+    tensor_w: int = 0
+    channels_in: int = 0
+    channels_out: int = 0
+    kernel_size: int = 0
+    padding: int = 0
+    stride: int = 1
+    weight_data: bytes = b""
+
+
+@dataclass(slots=True)
+class FixedMatrixVectorResponsePayload:
+    """Method-specific client response payload for fixed-matrix vector multiplication."""
+
+    output_length: int = 0
+    output_vector: bytes = b""
+
+
+@dataclass(slots=True)
+class SpatialConvolutionResponsePayload:
+    """Method-specific client response payload for spatial convolution."""
+
+    output_length: int = 0
+    output_vector: bytes = b""
+    result_artifact_id: str = ""
+
+
+@dataclass(slots=True)
+class FixedMatrixVectorResultPayload:
+    """Method-specific task result payload for fixed-matrix vector multiplication."""
+
+    row_start: int = 0
+    row_end: int = 0
+    output_length: int = 0
+    output_vector: bytes = b""
+
+
+@dataclass(slots=True)
+class SpatialConvolutionResultPayload:
+    """Method-specific task result payload for spatial convolution."""
+
+    start_oc: int = 0
+    end_oc: int = 0
+    output_h: int = 0
+    output_w: int = 0
+    output_length: int = 0
+    output_vector: bytes = b""
+    result_artifact_id: str = ""
+
+
+@dataclass(slots=True)
 class ClientRequest:
-    """Client request sent to the main node."""
+    """Client request sent to the main node with a typed method payload."""
 
     request_id: str
     client_name: str
@@ -103,14 +226,130 @@ class ClientRequest:
     object_id: str
     stream_id: str
     timestamp_ms: int
-    vector_length: int
-    vector_data: bytes
     iteration_count: int
+    request_payload: FixedMatrixVectorRequestPayload | SpatialConvolutionRequestPayload | None = None
+    vector_length: InitVar[int] = 0
+    vector_data: InitVar[bytes] = b""
+    tensor_h: InitVar[int] = 0
+    tensor_w: InitVar[int] = 0
+    channels_in: InitVar[int] = 0
+    channels_out: InitVar[int] = 0
+    kernel_size: InitVar[int] = 0
+    padding: InitVar[int] = 0
+    stride: InitVar[int] = 1
+
+    def __post_init__(
+        self,
+        vector_length: int,
+        vector_data: bytes,
+        tensor_h: int,
+        tensor_w: int,
+        channels_in: int,
+        channels_out: int,
+        kernel_size: int,
+        padding: int,
+        stride: int,
+    ) -> None:
+        vector_length = _initvar_or_default(vector_length, 0)
+        vector_data = _initvar_or_default(vector_data, b"")
+        tensor_h = _initvar_or_default(tensor_h, 0)
+        tensor_w = _initvar_or_default(tensor_w, 0)
+        channels_in = _initvar_or_default(channels_in, 0)
+        channels_out = _initvar_or_default(channels_out, 0)
+        kernel_size = _initvar_or_default(kernel_size, 0)
+        padding = _initvar_or_default(padding, 0)
+        stride = _initvar_or_default(stride, 1)
+        if self.request_payload is None:
+            if self.method == METHOD_SPATIAL_CONVOLUTION or any(
+                value
+                for value in (tensor_h, tensor_w, channels_in, channels_out, kernel_size, padding)
+            ):
+                self.request_payload = SpatialConvolutionRequestPayload(
+                    tensor_h=tensor_h,
+                    tensor_w=tensor_w,
+                    channels_in=channels_in,
+                    channels_out=channels_out,
+                    kernel_size=kernel_size,
+                    padding=padding,
+                    stride=stride,
+                )
+            else:
+                self.request_payload = FixedMatrixVectorRequestPayload(
+                    vector_length=vector_length,
+                    vector_data=vector_data,
+                )
+        elif self.method == METHOD_FIXED_MATRIX_VECTOR_MULTIPLICATION and not isinstance(
+            self.request_payload,
+            FixedMatrixVectorRequestPayload,
+        ):
+            raise ValueError("fixed_matrix_vector_multiplication requests require a matching payload")
+        elif self.method == METHOD_SPATIAL_CONVOLUTION and not isinstance(
+            self.request_payload,
+            SpatialConvolutionRequestPayload,
+        ):
+            raise ValueError("spatial_convolution requests require a matching payload")
+
+    @property
+    def fixed_matrix_vector_multiplication_payload(self) -> FixedMatrixVectorRequestPayload | None:
+        if isinstance(self.request_payload, FixedMatrixVectorRequestPayload):
+            return self.request_payload
+        return None
+
+    @property
+    def spatial_convolution_payload(self) -> SpatialConvolutionRequestPayload | None:
+        if isinstance(self.request_payload, SpatialConvolutionRequestPayload):
+            return self.request_payload
+        return None
+
+    @property
+    def vector_length(self) -> int:
+        payload = self.fixed_matrix_vector_multiplication_payload
+        return payload.vector_length if payload is not None else 0
+
+    @property
+    def vector_data(self) -> bytes:
+        payload = self.fixed_matrix_vector_multiplication_payload
+        return payload.vector_data if payload is not None else b""
+
+    @property
+    def tensor_h(self) -> int:
+        payload = self.spatial_convolution_payload
+        return payload.tensor_h if payload is not None else 0
+
+    @property
+    def tensor_w(self) -> int:
+        payload = self.spatial_convolution_payload
+        return payload.tensor_w if payload is not None else 0
+
+    @property
+    def channels_in(self) -> int:
+        payload = self.spatial_convolution_payload
+        return payload.channels_in if payload is not None else 0
+
+    @property
+    def channels_out(self) -> int:
+        payload = self.spatial_convolution_payload
+        return payload.channels_out if payload is not None else 0
+
+    @property
+    def kernel_size(self) -> int:
+        payload = self.spatial_convolution_payload
+        return payload.kernel_size if payload is not None else 0
+
+    @property
+    def padding(self) -> int:
+        payload = self.spatial_convolution_payload
+        return payload.padding if payload is not None else 0
+
+    @property
+    def stride(self) -> int:
+        payload = self.spatial_convolution_payload
+        return payload.stride if payload is not None else 1
 
 
 @dataclass(slots=True)
 class ClientResponse:
-    """Main-node response sent back to a client."""
+    """Main-node response sent back to a client with a typed method payload."""
 
     request_id: str
     method: str
@@ -119,12 +358,96 @@ class ClientResponse:
     timestamp_ms: int
     status_code: int
     error_message: str
-    output_length: int
-    output_vector: bytes
     worker_count: int
     client_count: int
     client_id: str
     iteration_count: int
+    response_payload: FixedMatrixVectorResponsePayload | SpatialConvolutionResponsePayload | None = None
+    result_artifact: ArtifactDescriptor | None = None
+    output_length: InitVar[int] = 0
+    output_vector: InitVar[bytes] = b""
+    result_artifact_id: InitVar[str] = ""
+
+    def __post_init__(self, output_length: int, output_vector: bytes, result_artifact_id: str) -> None:
+        output_length = _initvar_or_default(output_length, 0)
+        output_vector = _initvar_or_default(output_vector, b"")
+        result_artifact_id = _initvar_or_default(result_artifact_id, "")
+        if self.response_payload is None:
+            if self.method == METHOD_SPATIAL_CONVOLUTION or result_artifact_id:
+                self.response_payload = SpatialConvolutionResponsePayload(
+                    output_length=output_length,
+                    output_vector=output_vector,
+                    result_artifact_id=result_artifact_id,
+                )
+            else:
+                self.response_payload = FixedMatrixVectorResponsePayload(
+                    output_length=output_length,
+                    output_vector=output_vector,
+                )
+        elif self.method == METHOD_FIXED_MATRIX_VECTOR_MULTIPLICATION and not isinstance(
+            self.response_payload,
+            FixedMatrixVectorResponsePayload,
+        ):
+            raise ValueError("fixed_matrix_vector_multiplication responses require a matching payload")
+        elif self.method == METHOD_SPATIAL_CONVOLUTION and not isinstance(
+            self.response_payload,
+            SpatialConvolutionResponsePayload,
+        ):
+            raise ValueError("spatial_convolution responses require a matching payload")
+
+    @property
+    def fixed_matrix_vector_multiplication_payload(self) -> FixedMatrixVectorResponsePayload | None:
+        if isinstance(self.response_payload, FixedMatrixVectorResponsePayload):
+            return self.response_payload
+        return None
+
+    @property
+    def spatial_convolution_payload(self) -> SpatialConvolutionResponsePayload | None:
+        if isinstance(self.response_payload, SpatialConvolutionResponsePayload):
+            return self.response_payload
+        return None
+
+    @property
+    def output_length(self) -> int:
+        if self.fixed_matrix_vector_multiplication_payload is not None:
+            return self.fixed_matrix_vector_multiplication_payload.output_length
+        if self.spatial_convolution_payload is not None:
+            return self.spatial_convolution_payload.output_length
+        return 0
+
+    @property
+    def output_vector(self) -> bytes:
+        if self.fixed_matrix_vector_multiplication_payload is not None:
+            return self.fixed_matrix_vector_multiplication_payload.output_vector
+        if self.spatial_convolution_payload is not None:
+            return self.spatial_convolution_payload.output_vector
+        return b""
+
+    @property
+    def result_artifact_id(self) -> str:
+        if self.result_artifact is not None:
+            return self.result_artifact.artifact_id
+        payload = self.spatial_convolution_payload
+        return payload.result_artifact_id if payload is not None else ""
+
+
+@dataclass(slots=True)
+class ArtifactRelease:
+    """Main-node acknowledgement that one worker artifact can be deleted."""
+
+    node_id: str
+    task_id: str
+    artifact_id: str
+    timestamp_ms: int
+
+
+@dataclass(slots=True)
+class WorkerUpdate:
+    """Idle-period worker performance refresh sent from compute node to main node."""
+
+    node_id: str
+    timestamp_ms: int
+    performance: ComputePerformanceSummary
 
 
 @dataclass(slots=True)
@@ -137,17 +460,21 @@ class RuntimeEnvelope:
     heartbeat: Heartbeat | None = None
     heartbeat_ok: HeartbeatOk | None = None
     client_join: ClientJoin | None = None
+    client_info_request: ClientInfoRequest | None = None
+    client_info_reply: ClientInfoReply | None = None
     client_request: ClientRequest | None = None
     client_response: ClientResponse | None = None
     task_assign: "TaskAssign" | None = None
     task_accept: "TaskAccept" | None = None
     task_fail: "TaskFail" | None = None
     task_result: "TaskResult" | None = None
+    artifact_release: ArtifactRelease | None = None
+    worker_update: WorkerUpdate | None = None
 
 
 @dataclass(slots=True)
 class TaskAssign:
-    """Main-node instruction telling one worker to compute a row slice."""
+    """Main-node instruction telling one worker to compute one method-specific slice."""
 
     request_id: str
     node_id: str
@@ -156,11 +483,180 @@ class TaskAssign:
     object_id: str
     stream_id: str
     timestamp_ms: int
-    row_start: int
-    row_end: int
-    vector_length: int
-    vector_data: bytes
     iteration_count: int
+    task_payload: FixedMatrixVectorTaskPayload | SpatialConvolutionTaskPayload | None = None
+    row_start: InitVar[int] = 0
+    row_end: InitVar[int] = 0
+    vector_length: InitVar[int] = 0
+    vector_data: InitVar[bytes] = b""
+    start_oc: InitVar[int] = 0
+    end_oc: InitVar[int] = 0
+    tensor_h: InitVar[int] = 0
+    tensor_w: InitVar[int] = 0
+    channels_in: InitVar[int] = 0
+    channels_out: InitVar[int] = 0
+    kernel_size: InitVar[int] = 0
+    padding: InitVar[int] = 0
+    stride: InitVar[int] = 1
+    weight_data: InitVar[bytes] = b""
+
+    def __post_init__(
+        self,
+        row_start: int,
+        row_end: int,
+        vector_length: int,
+        vector_data: bytes,
+        start_oc: int,
+        end_oc: int,
+        tensor_h: int,
+        tensor_w: int,
+        channels_in: int,
+        channels_out: int,
+        kernel_size: int,
+        padding: int,
+        stride: int,
+        weight_data: bytes,
+    ) -> None:
+        row_start = _initvar_or_default(row_start, 0)
+        row_end = _initvar_or_default(row_end, 0)
+        vector_length = _initvar_or_default(vector_length, 0)
+        vector_data = _initvar_or_default(vector_data, b"")
+        start_oc = _initvar_or_default(start_oc, 0)
+        end_oc = _initvar_or_default(end_oc, 0)
+        tensor_h = _initvar_or_default(tensor_h, 0)
+        tensor_w = _initvar_or_default(tensor_w, 0)
+        channels_in = _initvar_or_default(channels_in, 0)
+        channels_out = _initvar_or_default(channels_out, 0)
+        kernel_size = _initvar_or_default(kernel_size, 0)
+        padding = _initvar_or_default(padding, 0)
+        stride = _initvar_or_default(stride, 1)
+        weight_data = _initvar_or_default(weight_data, b"")
+        if self.task_payload is None:
+            if self.method == METHOD_SPATIAL_CONVOLUTION or any(
+                value
+                for value in (
+                    start_oc,
+                    end_oc,
+                    tensor_h,
+                    tensor_w,
+                    channels_in,
+                    channels_out,
+                    kernel_size,
+                    padding,
+                    len(weight_data),
+                )
+            ):
+                self.task_payload = SpatialConvolutionTaskPayload(
+                    start_oc=start_oc,
+                    end_oc=end_oc,
+                    tensor_h=tensor_h,
+                    tensor_w=tensor_w,
+                    channels_in=channels_in,
+                    channels_out=channels_out,
+                    kernel_size=kernel_size,
+                    padding=padding,
+                    stride=stride,
+                    weight_data=weight_data,
+                )
+            else:
+                self.task_payload = FixedMatrixVectorTaskPayload(
+                    row_start=row_start,
+                    row_end=row_end,
+                    vector_length=vector_length,
+                    vector_data=vector_data,
+                )
+        elif self.method == METHOD_FIXED_MATRIX_VECTOR_MULTIPLICATION and not isinstance(
+            self.task_payload,
+            FixedMatrixVectorTaskPayload,
+        ):
+            raise ValueError("fixed_matrix_vector_multiplication tasks require a matching payload")
+        elif self.method == METHOD_SPATIAL_CONVOLUTION and not isinstance(
+            self.task_payload,
+            SpatialConvolutionTaskPayload,
+        ):
+            raise ValueError("spatial_convolution tasks require a matching payload")
+
+    @property
+    def fixed_matrix_vector_multiplication_payload(self) -> FixedMatrixVectorTaskPayload | None:
+        if isinstance(self.task_payload, FixedMatrixVectorTaskPayload):
+            return self.task_payload
+        return None
+
+    @property
+    def spatial_convolution_payload(self) -> SpatialConvolutionTaskPayload | None:
+        if isinstance(self.task_payload, SpatialConvolutionTaskPayload):
+            return self.task_payload
+        return None
+
+    @property
+    def row_start(self) -> int:
+        payload = self.fixed_matrix_vector_multiplication_payload
+        return payload.row_start if payload is not None else 0
+
+    @property
+    def row_end(self) -> int:
+        payload = self.fixed_matrix_vector_multiplication_payload
+        return payload.row_end if payload is not None else 0
+
+    @property
+    def vector_length(self) -> int:
+        payload = self.fixed_matrix_vector_multiplication_payload
+        return payload.vector_length if payload is not None else 0
+
+    @property
+    def vector_data(self) -> bytes:
+        payload = self.fixed_matrix_vector_multiplication_payload
+        return payload.vector_data if payload is not None else b""
+
+    @property
+    def start_oc(self) -> int:
+        payload = self.spatial_convolution_payload
+        return payload.start_oc if payload is not None else 0
+
+    @property
+    def end_oc(self) -> int:
+        payload = self.spatial_convolution_payload
+        return payload.end_oc if payload is not None else 0
+
+    @property
+    def tensor_h(self) -> int:
+        payload = self.spatial_convolution_payload
+        return payload.tensor_h if payload is not None else 0
+
+    @property
+    def tensor_w(self) -> int:
+        payload = self.spatial_convolution_payload
+        return payload.tensor_w if payload is not None else 0
+
+    @property
+    def channels_in(self) -> int:
+        payload = self.spatial_convolution_payload
+        return payload.channels_in if payload is not None else 0
+
+    @property
+    def channels_out(self) -> int:
+        payload = self.spatial_convolution_payload
+        return payload.channels_out if payload is not None else 0
+
+    @property
+    def kernel_size(self) -> int:
+        payload = self.spatial_convolution_payload
+        return payload.kernel_size if payload is not None else 0
+
+    @property
+    def padding(self) -> int:
+        payload = self.spatial_convolution_payload
+        return payload.padding if payload is not None else 0
+
+    @property
+    def stride(self) -> int:
+        payload = self.spatial_convolution_payload
+        return payload.stride if payload is not None else 1
+
+    @property
+    def weight_data(self) -> bytes:
+        payload = self.spatial_convolution_payload
+        return payload.weight_data if payload is not None else b""
 
 
 @dataclass(slots=True)
@@ -188,839 +684,146 @@ class TaskFail:
 
 @dataclass(slots=True)
 class TaskResult:
-    """Worker-computed output rows for one assigned task."""
+    """Worker-computed method-specific task result."""
 
     request_id: str
     node_id: str
     task_id: str
     timestamp_ms: int
     status_code: int
-    row_start: int
-    row_end: int
-    output_length: int
-    output_vector: bytes
     iteration_count: int
-
-
-def _encode_varint(value: int) -> bytes:
-    if value < 0:
-        raise ValueError("protobuf varints must be non-negative")
-
-    encoded = bytearray()
-    current = value
-    while True:
-        byte = current & 0x7F
-        current >>= 7
-        if current:
-            encoded.append(byte | 0x80)
-        else:
-            encoded.append(byte)
-            return bytes(encoded)
-
-
-def _decode_varint(data: bytes, offset: int) -> tuple[int, int]:
-    value = 0
-    shift = 0
-
-    while True:
-        if offset >= len(data):
-            raise ValueError("truncated protobuf varint")
-        byte = data[offset]
-        offset += 1
-        value |= (byte & 0x7F) << shift
-        if not byte & 0x80:
-            return value, offset
-        shift += 7
-        if shift > 63:
-            raise ValueError("protobuf varint is too large")
-
-
-def _encode_key(field_number: int, wire_type: int) -> bytes:
-    return _encode_varint((field_number << 3) | wire_type)
-
-
-def _encode_uint_field(field_number: int, value: int) -> bytes:
-    return _encode_key(field_number, WIRE_VARINT) + _encode_varint(value)
-
-
-def _encode_bool_field(field_number: int, value: bool) -> bytes:
-    return _encode_uint_field(field_number, 1 if value else 0)
-
-
-def _encode_double_field(field_number: int, value: float) -> bytes:
-    return _encode_key(field_number, WIRE_64BIT) + DOUBLE_LE.pack(value)
-
-
-def _encode_string_field(field_number: int, value: str) -> bytes:
-    raw = value.encode("utf-8")
-    return _encode_key(field_number, WIRE_LENGTH_DELIMITED) + _encode_varint(len(raw)) + raw
-
-
-def _encode_bytes_field(field_number: int, value: bytes) -> bytes:
-    return _encode_key(field_number, WIRE_LENGTH_DELIMITED) + _encode_varint(len(value)) + value
-
-
-def _encode_message_field(field_number: int, payload: bytes) -> bytes:
-    return _encode_key(field_number, WIRE_LENGTH_DELIMITED) + _encode_varint(len(payload)) + payload
-
-
-def _parse_fields(payload: bytes) -> list[tuple[int, int, int | float | bytes]]:
-    fields: list[tuple[int, int, int | float | bytes]] = []
-    offset = 0
-
-    while offset < len(payload):
-        key, offset = _decode_varint(payload, offset)
-        field_number = key >> 3
-        wire_type = key & 0x07
-
-        if wire_type == WIRE_VARINT:
-            value, offset = _decode_varint(payload, offset)
-        elif wire_type == WIRE_64BIT:
-            value = payload[offset : offset + DOUBLE_LE.size]
-            if len(value) != DOUBLE_LE.size:
-                raise ValueError("truncated protobuf 64-bit field payload")
-            value = DOUBLE_LE.unpack(value)[0]
-            offset += DOUBLE_LE.size
-        elif wire_type == WIRE_LENGTH_DELIMITED:
-            length, offset = _decode_varint(payload, offset)
-            value = payload[offset : offset + length]
-            if len(value) != length:
-                raise ValueError("truncated protobuf field payload")
-            offset += length
-        else:
-            raise ValueError(f"unsupported protobuf wire type: {wire_type}")
-
-        fields.append((field_number, wire_type, value))
-
-    return fields
-
-
-def _require_varint(wire_type: int, value: int | float | bytes) -> int:
-    if wire_type != WIRE_VARINT or not isinstance(value, int):
-        raise ValueError("expected protobuf varint field")
-    return value
-
-
-def _require_bool(wire_type: int, value: int | float | bytes) -> bool:
-    return bool(_require_varint(wire_type, value))
-
-
-def _require_double(wire_type: int, value: int | float | bytes) -> float:
-    if wire_type != WIRE_64BIT or not isinstance(value, float):
-        raise ValueError("expected protobuf 64-bit floating-point field")
-    return value
-
-
-def _require_bytes(wire_type: int, value: int | float | bytes) -> bytes:
-    if wire_type != WIRE_LENGTH_DELIMITED or not isinstance(value, bytes):
-        raise ValueError("expected protobuf length-delimited field")
-    return value
-
-
-def _parse_hardware_profile(payload: bytes) -> HardwareProfile:
-    values: dict[int, int | str] = {}
-    for field_number, wire_type, value in _parse_fields(payload):
-        if wire_type == WIRE_VARINT:
-            values[field_number] = _require_varint(wire_type, value)
-        elif wire_type == WIRE_LENGTH_DELIMITED:
-            values[field_number] = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-
-    return HardwareProfile(
-        hostname=str(values.get(1, "")),
-        local_ip=str(values.get(2, "")),
-        mac_address=str(values.get(3, "")),
-        system=str(values.get(4, "")),
-        release=str(values.get(5, "")),
-        machine=str(values.get(6, "")),
-        processor=str(values.get(7, "")),
-        logical_cpu_count=int(values.get(8, 0)),
-        memory_bytes=int(values.get(9, 0)),
-    )
-
-
-def _encode_hardware_profile(hardware: HardwareProfile) -> bytes:
-    return b"".join(
-        [
-            _encode_string_field(1, hardware.hostname),
-            _encode_string_field(2, hardware.local_ip),
-            _encode_string_field(3, hardware.mac_address),
-            _encode_string_field(4, hardware.system),
-            _encode_string_field(5, hardware.release),
-            _encode_string_field(6, hardware.machine),
-            _encode_string_field(7, hardware.processor),
-            _encode_uint_field(8, hardware.logical_cpu_count),
-            _encode_uint_field(9, hardware.memory_bytes),
-        ]
-    )
-
-
-def _parse_compute_hardware_performance(payload: bytes) -> ComputeHardwarePerformance:
-    hardware_type = ""
-    effective_gflops = 0.0
-    rank = 0
-
-    for field_number, wire_type, value in _parse_fields(payload):
-        if field_number == 1:
-            hardware_type = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 2:
-            effective_gflops = _require_double(wire_type, value)
-        elif field_number == 3:
-            rank = _require_varint(wire_type, value)
-
-    return ComputeHardwarePerformance(
-        hardware_type=hardware_type,
-        effective_gflops=effective_gflops,
-        rank=rank,
-    )
-
-
-def _encode_compute_hardware_performance(payload: ComputeHardwarePerformance) -> bytes:
-    return b"".join(
-        [
-            _encode_string_field(1, payload.hardware_type),
-            _encode_double_field(2, payload.effective_gflops),
-            _encode_uint_field(3, payload.rank),
-        ]
-    )
-
-
-def _parse_compute_performance_summary(payload: bytes) -> ComputePerformanceSummary:
-    hardware_count = 0
-    ranked_hardware: list[ComputeHardwarePerformance] = []
-
-    for field_number, wire_type, value in _parse_fields(payload):
-        if field_number == 1:
-            hardware_count = _require_varint(wire_type, value)
-        elif field_number == 2:
-            ranked_hardware.append(_parse_compute_hardware_performance(_require_bytes(wire_type, value)))
-
-    return ComputePerformanceSummary(hardware_count=hardware_count, ranked_hardware=ranked_hardware)
-
-
-def _encode_compute_performance_summary(payload: ComputePerformanceSummary) -> bytes:
-    parts = [_encode_uint_field(1, payload.hardware_count)]
-    parts.extend(
-        _encode_message_field(2, _encode_compute_hardware_performance(hardware))
-        for hardware in payload.ranked_hardware
-    )
-    return b"".join(parts)
-
-
-def _parse_register_worker(payload: bytes) -> RegisterWorker:
-    node_name = ""
-    hardware = HardwareProfile("", "", "", "", "", "", "", 0, 0)
-    performance = ComputePerformanceSummary()
-
-    for field_number, wire_type, value in _parse_fields(payload):
-        if field_number == 1:
-            node_name = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 2:
-            hardware = _parse_hardware_profile(_require_bytes(wire_type, value))
-        elif field_number == 3:
-            performance = _parse_compute_performance_summary(_require_bytes(wire_type, value))
-
-    return RegisterWorker(node_name=node_name, hardware=hardware, performance=performance)
-
-
-def _encode_register_worker(payload: RegisterWorker) -> bytes:
-    parts = [
-        _encode_string_field(1, payload.node_name),
-        _encode_message_field(2, _encode_hardware_profile(payload.hardware)),
-    ]
-    if payload.performance.hardware_count > 0 or payload.performance.ranked_hardware:
-        parts.append(_encode_message_field(3, _encode_compute_performance_summary(payload.performance)))
-    return b"".join(parts)
-
-
-def _parse_register_ok(payload: bytes) -> RegisterOk:
-    main_node_name = ""
-    main_node_ip = ""
-    main_node_port = 0
-    node_id = ""
-
-    for field_number, wire_type, value in _parse_fields(payload):
-        if field_number == 1:
-            main_node_name = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 2:
-            main_node_ip = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 3:
-            main_node_port = _require_varint(wire_type, value)
-        elif field_number == 4:
-            node_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-
-    return RegisterOk(
-        main_node_name=main_node_name,
-        main_node_ip=main_node_ip,
-        main_node_port=main_node_port,
-        node_id=node_id,
-    )
-
-
-def _encode_register_ok(payload: RegisterOk) -> bytes:
-    return b"".join(
-        [
-            _encode_string_field(1, payload.main_node_name),
-            _encode_string_field(2, payload.main_node_ip),
-            _encode_uint_field(3, payload.main_node_port),
-            _encode_string_field(4, payload.node_id),
-        ]
-    )
-
-
-def _parse_heartbeat(payload: bytes) -> Heartbeat:
-    main_node_name = ""
-    unix_time_ms = 0
-
-    for field_number, wire_type, value in _parse_fields(payload):
-        if field_number == 1:
-            main_node_name = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 2:
-            unix_time_ms = _require_varint(wire_type, value)
-
-    return Heartbeat(main_node_name=main_node_name, unix_time_ms=unix_time_ms)
-
-
-def _encode_heartbeat(payload: Heartbeat) -> bytes:
-    return b"".join(
-        [
-            _encode_string_field(1, payload.main_node_name),
-            _encode_uint_field(2, payload.unix_time_ms),
-        ]
-    )
-
-
-def _parse_heartbeat_ok(payload: bytes) -> HeartbeatOk:
-    node_name = ""
-    heartbeat_unix_time_ms = 0
-    received_unix_time_ms = 0
-
-    for field_number, wire_type, value in _parse_fields(payload):
-        if field_number == 1:
-            node_name = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 2:
-            heartbeat_unix_time_ms = _require_varint(wire_type, value)
-        elif field_number == 3:
-            received_unix_time_ms = _require_varint(wire_type, value)
-
-    return HeartbeatOk(
-        node_name=node_name,
-        heartbeat_unix_time_ms=heartbeat_unix_time_ms,
-        received_unix_time_ms=received_unix_time_ms,
-    )
-
-
-def _encode_heartbeat_ok(payload: HeartbeatOk) -> bytes:
-    return b"".join(
-        [
-            _encode_string_field(1, payload.node_name),
-            _encode_uint_field(2, payload.heartbeat_unix_time_ms),
-            _encode_uint_field(3, payload.received_unix_time_ms),
-        ]
-    )
-
-
-def _parse_client_join(payload: bytes) -> ClientJoin:
-    client_name = ""
-
-    for field_number, wire_type, value in _parse_fields(payload):
-        if field_number == 1:
-            client_name = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-
-    return ClientJoin(client_name=client_name)
-
-
-def _encode_client_join(payload: ClientJoin) -> bytes:
-    return _encode_string_field(1, payload.client_name)
-
-
-def _parse_client_request(payload: bytes) -> ClientRequest:
-    request_id = ""
-    client_name = ""
-    method = ""
-    object_id = ""
-    stream_id = ""
-    timestamp_ms = 0
-    vector_length = 0
-    vector_data = b""
-    iteration_count = 1
-
-    for field_number, wire_type, value in _parse_fields(payload):
-        if field_number == 1:
-            request_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 2:
-            client_name = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 3:
-            method = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 4:
-            object_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 5:
-            stream_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 6:
-            timestamp_ms = _require_varint(wire_type, value)
-        elif field_number == 7:
-            vector_length = _require_varint(wire_type, value)
-        elif field_number == 8:
-            vector_data = _require_bytes(wire_type, value)
-        elif field_number == 9:
-            iteration_count = _require_varint(wire_type, value)
-
-    return ClientRequest(
-        request_id=request_id,
-        client_name=client_name,
-        method=method,
-        object_id=object_id,
-        stream_id=stream_id,
-        timestamp_ms=timestamp_ms,
-        vector_length=vector_length,
-        vector_data=vector_data,
-        iteration_count=iteration_count,
-    )
-
-
-def _encode_client_request(payload: ClientRequest) -> bytes:
-    return b"".join(
-        [
-            _encode_string_field(1, payload.request_id),
-            _encode_string_field(2, payload.client_name),
-            _encode_string_field(3, payload.method),
-            _encode_string_field(4, payload.object_id),
-            _encode_string_field(5, payload.stream_id),
-            _encode_uint_field(6, payload.timestamp_ms),
-            _encode_uint_field(7, payload.vector_length),
-            _encode_bytes_field(8, payload.vector_data),
-            _encode_uint_field(9, payload.iteration_count),
-        ]
-    )
-
-
-def _parse_client_response(payload: bytes) -> ClientResponse:
-    request_id = ""
-    method = ""
-    object_id = ""
-    stream_id = ""
-    timestamp_ms = 0
-    status_code = 0
-    error_message = ""
-    output_length = 0
-    output_vector = b""
-    worker_count = 0
-    client_count = 0
-    client_id = ""
-    iteration_count = 1
-
-    for field_number, wire_type, value in _parse_fields(payload):
-        if field_number == 1:
-            request_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 2:
-            method = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 3:
-            object_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 4:
-            stream_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 5:
-            timestamp_ms = _require_varint(wire_type, value)
-        elif field_number == 6:
-            status_code = _require_varint(wire_type, value)
-        elif field_number == 7:
-            error_message = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 8:
-            output_length = _require_varint(wire_type, value)
-        elif field_number == 9:
-            output_vector = _require_bytes(wire_type, value)
-        elif field_number == 10:
-            worker_count = _require_varint(wire_type, value)
-        elif field_number == 11:
-            client_count = _require_varint(wire_type, value)
-        elif field_number == 12:
-            client_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 13:
-            iteration_count = _require_varint(wire_type, value)
-
-    return ClientResponse(
-        request_id=request_id,
-        method=method,
-        object_id=object_id,
-        stream_id=stream_id,
-        timestamp_ms=timestamp_ms,
-        status_code=status_code,
-        error_message=error_message,
-        output_length=output_length,
-        output_vector=output_vector,
-        worker_count=worker_count,
-        client_count=client_count,
-        client_id=client_id,
-        iteration_count=iteration_count,
-    )
-
-
-def _encode_client_response(payload: ClientResponse) -> bytes:
-    return b"".join(
-        [
-            _encode_string_field(1, payload.request_id),
-            _encode_string_field(2, payload.method),
-            _encode_string_field(3, payload.object_id),
-            _encode_string_field(4, payload.stream_id),
-            _encode_uint_field(5, payload.timestamp_ms),
-            _encode_uint_field(6, payload.status_code),
-            _encode_string_field(7, payload.error_message),
-            _encode_uint_field(8, payload.output_length),
-            _encode_bytes_field(9, payload.output_vector),
-            _encode_uint_field(10, payload.worker_count),
-            _encode_uint_field(11, payload.client_count),
-            _encode_string_field(12, payload.client_id),
-            _encode_uint_field(13, payload.iteration_count),
-        ]
-    )
-
-
-def _parse_task_assign(payload: bytes) -> TaskAssign:
-    request_id = ""
-    node_id = ""
-    task_id = ""
-    method = ""
-    object_id = ""
-    stream_id = ""
-    timestamp_ms = 0
-    row_start = 0
-    row_end = 0
-    vector_length = 0
-    vector_data = b""
-    iteration_count = 1
-
-    for field_number, wire_type, value in _parse_fields(payload):
-        if field_number == 1:
-            request_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 2:
-            node_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 3:
-            task_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 4:
-            method = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 5:
-            object_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 6:
-            stream_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 7:
-            timestamp_ms = _require_varint(wire_type, value)
-        elif field_number == 8:
-            row_start = _require_varint(wire_type, value)
-        elif field_number == 9:
-            row_end = _require_varint(wire_type, value)
-        elif field_number == 10:
-            vector_length = _require_varint(wire_type, value)
-        elif field_number == 11:
-            vector_data = _require_bytes(wire_type, value)
-        elif field_number == 12:
-            iteration_count = _require_varint(wire_type, value)
-
-    return TaskAssign(
-        request_id=request_id,
-        node_id=node_id,
-        task_id=task_id,
-        method=method,
-        object_id=object_id,
-        stream_id=stream_id,
-        timestamp_ms=timestamp_ms,
-        row_start=row_start,
-        row_end=row_end,
-        vector_length=vector_length,
-        vector_data=vector_data,
-        iteration_count=iteration_count,
-    )
-
-
-def _encode_task_assign(payload: TaskAssign) -> bytes:
-    return b"".join(
-        [
-            _encode_string_field(1, payload.request_id),
-            _encode_string_field(2, payload.node_id),
-            _encode_string_field(3, payload.task_id),
-            _encode_string_field(4, payload.method),
-            _encode_string_field(5, payload.object_id),
-            _encode_string_field(6, payload.stream_id),
-            _encode_uint_field(7, payload.timestamp_ms),
-            _encode_uint_field(8, payload.row_start),
-            _encode_uint_field(9, payload.row_end),
-            _encode_uint_field(10, payload.vector_length),
-            _encode_bytes_field(11, payload.vector_data),
-            _encode_uint_field(12, payload.iteration_count),
-        ]
-    )
-
-
-def _parse_task_accept(payload: bytes) -> TaskAccept:
-    request_id = ""
-    node_id = ""
-    task_id = ""
-    timestamp_ms = 0
-    status_code = 0
-
-    for field_number, wire_type, value in _parse_fields(payload):
-        if field_number == 1:
-            request_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 2:
-            node_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 3:
-            task_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 4:
-            timestamp_ms = _require_varint(wire_type, value)
-        elif field_number == 5:
-            status_code = _require_varint(wire_type, value)
-
-    return TaskAccept(
-        request_id=request_id,
-        node_id=node_id,
-        task_id=task_id,
-        timestamp_ms=timestamp_ms,
-        status_code=status_code,
-    )
-
-
-def _encode_task_accept(payload: TaskAccept) -> bytes:
-    return b"".join(
-        [
-            _encode_string_field(1, payload.request_id),
-            _encode_string_field(2, payload.node_id),
-            _encode_string_field(3, payload.task_id),
-            _encode_uint_field(4, payload.timestamp_ms),
-            _encode_uint_field(5, payload.status_code),
-        ]
-    )
-
-
-def _parse_task_fail(payload: bytes) -> TaskFail:
-    request_id = ""
-    node_id = ""
-    task_id = ""
-    timestamp_ms = 0
-    status_code = 0
-    error_message = ""
-
-    for field_number, wire_type, value in _parse_fields(payload):
-        if field_number == 1:
-            request_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 2:
-            node_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 3:
-            task_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 4:
-            timestamp_ms = _require_varint(wire_type, value)
-        elif field_number == 5:
-            status_code = _require_varint(wire_type, value)
-        elif field_number == 6:
-            error_message = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-
-    return TaskFail(
-        request_id=request_id,
-        node_id=node_id,
-        task_id=task_id,
-        timestamp_ms=timestamp_ms,
-        status_code=status_code,
-        error_message=error_message,
-    )
-
-
-def _encode_task_fail(payload: TaskFail) -> bytes:
-    return b"".join(
-        [
-            _encode_string_field(1, payload.request_id),
-            _encode_string_field(2, payload.node_id),
-            _encode_string_field(3, payload.task_id),
-            _encode_uint_field(4, payload.timestamp_ms),
-            _encode_uint_field(5, payload.status_code),
-            _encode_string_field(6, payload.error_message),
-        ]
-    )
-
-
-def _parse_task_result(payload: bytes) -> TaskResult:
-    request_id = ""
-    node_id = ""
-    task_id = ""
-    timestamp_ms = 0
-    status_code = 0
-    row_start = 0
-    row_end = 0
-    output_length = 0
-    output_vector = b""
-    iteration_count = 1
-
-    for field_number, wire_type, value in _parse_fields(payload):
-        if field_number == 1:
-            request_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 2:
-            node_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 3:
-            task_id = _require_bytes(wire_type, value).decode("utf-8", errors="replace")
-        elif field_number == 4:
-            timestamp_ms = _require_varint(wire_type, value)
-        elif field_number == 5:
-            status_code = _require_varint(wire_type, value)
-        elif field_number == 6:
-            row_start = _require_varint(wire_type, value)
-        elif field_number == 7:
-            row_end = _require_varint(wire_type, value)
-        elif field_number == 8:
-            output_length = _require_varint(wire_type, value)
-        elif field_number == 9:
-            output_vector = _require_bytes(wire_type, value)
-        elif field_number == 10:
-            iteration_count = _require_varint(wire_type, value)
-
-    return TaskResult(
-        request_id=request_id,
-        node_id=node_id,
-        task_id=task_id,
-        timestamp_ms=timestamp_ms,
-        status_code=status_code,
-        row_start=row_start,
-        row_end=row_end,
-        output_length=output_length,
-        output_vector=output_vector,
-        iteration_count=iteration_count,
-    )
-
-
-def _encode_task_result(payload: TaskResult) -> bytes:
-    return b"".join(
-        [
-            _encode_string_field(1, payload.request_id),
-            _encode_string_field(2, payload.node_id),
-            _encode_string_field(3, payload.task_id),
-            _encode_uint_field(4, payload.timestamp_ms),
-            _encode_uint_field(5, payload.status_code),
-            _encode_uint_field(6, payload.row_start),
-            _encode_uint_field(7, payload.row_end),
-            _encode_uint_field(8, payload.output_length),
-            _encode_bytes_field(9, payload.output_vector),
-            _encode_uint_field(10, payload.iteration_count),
-        ]
-    )
-
-
-@trace_function
-def encode_envelope(message: RuntimeEnvelope) -> bytes:
-    """Serialize a runtime message into protobuf bytes."""
-
-    parts = [_encode_uint_field(1, int(message.kind))]
-
-    if message.kind == MessageKind.REGISTER_WORKER:
-        if message.register_worker is None:
-            raise ValueError("REGISTER_WORKER envelope missing payload")
-        parts.append(_encode_message_field(2, _encode_register_worker(message.register_worker)))
-    elif message.kind == MessageKind.REGISTER_OK:
-        if message.register_ok is None:
-            raise ValueError("REGISTER_OK envelope missing payload")
-        parts.append(_encode_message_field(3, _encode_register_ok(message.register_ok)))
-    elif message.kind == MessageKind.HEARTBEAT:
-        if message.heartbeat is None:
-            raise ValueError("HEARTBEAT envelope missing payload")
-        parts.append(_encode_message_field(4, _encode_heartbeat(message.heartbeat)))
-    elif message.kind == MessageKind.HEARTBEAT_OK:
-        if message.heartbeat_ok is None:
-            raise ValueError("HEARTBEAT_OK envelope missing payload")
-        parts.append(_encode_message_field(5, _encode_heartbeat_ok(message.heartbeat_ok)))
-    elif message.kind == MessageKind.CLIENT_JOIN:
-        if message.client_join is None:
-            raise ValueError("CLIENT_JOIN envelope missing payload")
-        parts.append(_encode_message_field(6, _encode_client_join(message.client_join)))
-    elif message.kind == MessageKind.CLIENT_REQUEST:
-        if message.client_request is None:
-            raise ValueError("CLIENT_REQUEST envelope missing payload")
-        parts.append(_encode_message_field(7, _encode_client_request(message.client_request)))
-    elif message.kind == MessageKind.CLIENT_RESPONSE:
-        if message.client_response is None:
-            raise ValueError("CLIENT_RESPONSE envelope missing payload")
-        parts.append(_encode_message_field(8, _encode_client_response(message.client_response)))
-    elif message.kind == MessageKind.TASK_ASSIGN:
-        if message.task_assign is None:
-            raise ValueError("TASK_ASSIGN envelope missing payload")
-        parts.append(_encode_message_field(9, _encode_task_assign(message.task_assign)))
-    elif message.kind == MessageKind.TASK_ACCEPT:
-        if message.task_accept is None:
-            raise ValueError("TASK_ACCEPT envelope missing payload")
-        parts.append(_encode_message_field(10, _encode_task_accept(message.task_accept)))
-    elif message.kind == MessageKind.TASK_FAIL:
-        if message.task_fail is None:
-            raise ValueError("TASK_FAIL envelope missing payload")
-        parts.append(_encode_message_field(11, _encode_task_fail(message.task_fail)))
-    elif message.kind == MessageKind.TASK_RESULT:
-        if message.task_result is None:
-            raise ValueError("TASK_RESULT envelope missing payload")
-        parts.append(_encode_message_field(12, _encode_task_result(message.task_result)))
-
-    return b"".join(parts)
-
-
-@trace_function
-def parse_envelope(payload: bytes) -> RuntimeEnvelope:
-    """Parse protobuf bytes into a runtime message."""
-
-    kind = MessageKind.UNSPECIFIED
-    register_worker = None
-    register_ok = None
-    heartbeat = None
-    heartbeat_ok = None
-    client_join = None
-    client_request = None
-    client_response = None
-    task_assign = None
-    task_accept = None
-    task_fail = None
-    task_result = None
-
-    for field_number, wire_type, value in _parse_fields(payload):
-        if field_number == 1:
-            kind = MessageKind(_require_varint(wire_type, value))
-        elif field_number == 2:
-            register_worker = _parse_register_worker(_require_bytes(wire_type, value))
-        elif field_number == 3:
-            register_ok = _parse_register_ok(_require_bytes(wire_type, value))
-        elif field_number == 4:
-            heartbeat = _parse_heartbeat(_require_bytes(wire_type, value))
-        elif field_number == 5:
-            heartbeat_ok = _parse_heartbeat_ok(_require_bytes(wire_type, value))
-        elif field_number == 6:
-            client_join = _parse_client_join(_require_bytes(wire_type, value))
-        elif field_number == 7:
-            client_request = _parse_client_request(_require_bytes(wire_type, value))
-        elif field_number == 8:
-            client_response = _parse_client_response(_require_bytes(wire_type, value))
-        elif field_number == 9:
-            task_assign = _parse_task_assign(_require_bytes(wire_type, value))
-        elif field_number == 10:
-            task_accept = _parse_task_accept(_require_bytes(wire_type, value))
-        elif field_number == 11:
-            task_fail = _parse_task_fail(_require_bytes(wire_type, value))
-        elif field_number == 12:
-            task_result = _parse_task_result(_require_bytes(wire_type, value))
-
-    return RuntimeEnvelope(
-        kind=kind,
-        register_worker=register_worker,
-        register_ok=register_ok,
-        heartbeat=heartbeat,
-        heartbeat_ok=heartbeat_ok,
-        client_join=client_join,
-        client_request=client_request,
-        client_response=client_response,
-        task_assign=task_assign,
-        task_accept=task_accept,
-        task_fail=task_fail,
-        task_result=task_result,
-    )
+    result_payload: FixedMatrixVectorResultPayload | SpatialConvolutionResultPayload | None = None
+    result_artifact: ArtifactDescriptor | None = None
+    row_start: InitVar[int] = 0
+    row_end: InitVar[int] = 0
+    output_length: InitVar[int] = 0
+    output_vector: InitVar[bytes] = b""
+    start_oc: InitVar[int] = 0
+    end_oc: InitVar[int] = 0
+    output_h: InitVar[int] = 0
+    output_w: InitVar[int] = 0
+    result_artifact_id: InitVar[str] = ""
+
+    def __post_init__(
+        self,
+        row_start: int,
+        row_end: int,
+        output_length: int,
+        output_vector: bytes,
+        start_oc: int,
+        end_oc: int,
+        output_h: int,
+        output_w: int,
+        result_artifact_id: str,
+    ) -> None:
+        row_start = _initvar_or_default(row_start, 0)
+        row_end = _initvar_or_default(row_end, 0)
+        output_length = _initvar_or_default(output_length, 0)
+        output_vector = _initvar_or_default(output_vector, b"")
+        start_oc = _initvar_or_default(start_oc, 0)
+        end_oc = _initvar_or_default(end_oc, 0)
+        output_h = _initvar_or_default(output_h, 0)
+        output_w = _initvar_or_default(output_w, 0)
+        result_artifact_id = _initvar_or_default(result_artifact_id, "")
+        if self.result_payload is None:
+            if any(value for value in (start_oc, end_oc, output_h, output_w)) or result_artifact_id:
+                self.result_payload = SpatialConvolutionResultPayload(
+                    start_oc=start_oc,
+                    end_oc=end_oc,
+                    output_h=output_h,
+                    output_w=output_w,
+                    output_length=output_length,
+                    output_vector=output_vector,
+                    result_artifact_id=result_artifact_id,
+                )
+            else:
+                self.result_payload = FixedMatrixVectorResultPayload(
+                    row_start=row_start,
+                    row_end=row_end,
+                    output_length=output_length,
+                    output_vector=output_vector,
+                )
+
+    @property
+    def fixed_matrix_vector_multiplication_payload(self) -> FixedMatrixVectorResultPayload | None:
+        if isinstance(self.result_payload, FixedMatrixVectorResultPayload):
+            return self.result_payload
+        return None
+
+    @property
+    def spatial_convolution_payload(self) -> SpatialConvolutionResultPayload | None:
+        if isinstance(self.result_payload, SpatialConvolutionResultPayload):
+            return self.result_payload
+        return None
+
+    @property
+    def row_start(self) -> int:
+        payload = self.fixed_matrix_vector_multiplication_payload
+        return payload.row_start if payload is not None else 0
+
+    @property
+    def row_end(self) -> int:
+        payload = self.fixed_matrix_vector_multiplication_payload
+        return payload.row_end if payload is not None else 0
+
+    @property
+    def output_length(self) -> int:
+        if self.fixed_matrix_vector_multiplication_payload is not None:
+            return self.fixed_matrix_vector_multiplication_payload.output_length
+        if self.spatial_convolution_payload is not None:
+            return self.spatial_convolution_payload.output_length
+        return 0
+
+    @property
+    def output_vector(self) -> bytes:
+        if self.fixed_matrix_vector_multiplication_payload is not None:
+            return self.fixed_matrix_vector_multiplication_payload.output_vector
+        if self.spatial_convolution_payload is not None:
+            return self.spatial_convolution_payload.output_vector
+        return b""
+
+    @property
+    def start_oc(self) -> int:
+        payload = self.spatial_convolution_payload
+        return payload.start_oc if payload is not None else 0
+
+    @property
+    def end_oc(self) -> int:
+        payload = self.spatial_convolution_payload
+        return payload.end_oc if payload is not None else 0
+
+    @property
+    def output_h(self) -> int:
+        payload = self.spatial_convolution_payload
+        return payload.output_h if payload is not None else 0
+
+    @property
+    def output_w(self) -> int:
+        payload = self.spatial_convolution_payload
+        return payload.output_w if payload is not None else 0
+
+    @property
+    def result_artifact_id(self) -> str:
+        if self.result_artifact is not None:
+            return self.result_artifact.artifact_id
+        payload = self.spatial_convolution_payload
+        return payload.result_artifact_id if payload is not None else ""
 
 
 def _recv_exactly(sock: socket.socket, size: int) -> bytes | None:
-    chunks = bytearray()
-    while len(chunks) < size:
-        chunk = sock.recv(size - len(chunks))
+    remaining = size
+    chunks: list[bytes] = []
+
+    while remaining:
+        chunk = sock.recv(remaining)
         if not chunk:
-            if not chunks:
-                return None
-            raise ConnectionError("truncated framed protobuf message")
-        chunks.extend(chunk)
-    return bytes(chunks)
+            if chunks:
+                raise ConnectionError("peer closed the TCP session mid-frame")
+            return None
+        chunks.append(chunk)
+        remaining -= len(chunk)
+
+    return b"".join(chunks)
 
 
 @trace_function
@@ -1103,11 +906,19 @@ def build_heartbeat(main_node_name: str = MAIN_NODE_NAME, unix_time_ms: int | No
 
 
 @trace_function
-def build_heartbeat_ok(node_name: str, heartbeat_unix_time_ms: int, received_unix_time_ms: int | None = None) -> RuntimeEnvelope:
+def build_heartbeat_ok(
+    node_name: str,
+    heartbeat_unix_time_ms: int,
+    received_unix_time_ms: int | None = None,
+    *,
+    active_task_ids: list[str] | tuple[str, ...] | None = None,
+) -> RuntimeEnvelope:
     """Create a worker heartbeat acknowledgement."""
 
     if received_unix_time_ms is None:
         received_unix_time_ms = int(time.time() * 1000)
+    if active_task_ids is None:
+        active_task_ids = ()
 
     return RuntimeEnvelope(
         kind=MessageKind.HEARTBEAT_OK,
@@ -1115,6 +926,7 @@ def build_heartbeat_ok(node_name: str, heartbeat_unix_time_ms: int, received_uni
             node_name=node_name,
             heartbeat_unix_time_ms=heartbeat_unix_time_ms,
             received_unix_time_ms=received_unix_time_ms,
+            active_task_ids=tuple(active_task_ids),
         ),
     )
 
@@ -1124,6 +936,56 @@ def build_client_join(client_name: str = SUPERWEB_CLIENT_NAME) -> RuntimeEnvelop
     """Create a client join message."""
 
     return RuntimeEnvelope(kind=MessageKind.CLIENT_JOIN, client_join=ClientJoin(client_name=client_name))
+
+
+@trace_function
+def build_client_info_request(
+    *,
+    client_id: str,
+    client_name: str,
+    timestamp_ms: int | None = None,
+) -> RuntimeEnvelope:
+    """Create one client-info polling request."""
+
+    if timestamp_ms is None:
+        timestamp_ms = int(time.time() * 1000)
+    return RuntimeEnvelope(
+        kind=MessageKind.CLIENT_INFO_REQUEST,
+        client_info_request=ClientInfoRequest(
+            client_id=client_id,
+            client_name=client_name,
+            timestamp_ms=timestamp_ms,
+        ),
+    )
+
+
+@trace_function
+def build_client_info_reply(
+    *,
+    client_id: str,
+    request_timestamp_ms: int,
+    timeout_ms: int,
+    has_active_tasks: bool,
+    active_request_ids: list[str] | tuple[str, ...] | None = None,
+    reply_timestamp_ms: int | None = None,
+) -> RuntimeEnvelope:
+    """Create one main-node reply to a client-info poll."""
+
+    if reply_timestamp_ms is None:
+        reply_timestamp_ms = int(time.time() * 1000)
+    if active_request_ids is None:
+        active_request_ids = ()
+    return RuntimeEnvelope(
+        kind=MessageKind.CLIENT_INFO_REPLY,
+        client_info_reply=ClientInfoReply(
+            client_id=client_id,
+            request_timestamp_ms=request_timestamp_ms,
+            reply_timestamp_ms=reply_timestamp_ms,
+            timeout_ms=timeout_ms,
+            has_active_tasks=has_active_tasks,
+            active_request_ids=tuple(active_request_ids),
+        ),
+    )
 
 
 @trace_function
@@ -1138,6 +1000,14 @@ def build_client_request(
     timestamp_ms: int | None = None,
     vector_length: int | None = None,
     iteration_count: int = 1,
+    tensor_h: int = 0,
+    tensor_w: int = 0,
+    channels_in: int = 0,
+    channels_out: int = 0,
+    kernel_size: int = 0,
+    padding: int = 0,
+    stride: int = 1,
+    request_payload: FixedMatrixVectorRequestPayload | SpatialConvolutionRequestPayload | None = None,
 ) -> RuntimeEnvelope:
     """Create a client request message."""
 
@@ -1157,9 +1027,17 @@ def build_client_request(
             object_id=object_id,
             stream_id=stream_id,
             timestamp_ms=timestamp_ms,
+            iteration_count=iteration_count,
+            request_payload=request_payload,
             vector_length=vector_length,
             vector_data=vector_data,
-            iteration_count=iteration_count,
+            tensor_h=tensor_h,
+            tensor_w=tensor_w,
+            channels_in=channels_in,
+            channels_out=channels_out,
+            kernel_size=kernel_size,
+            padding=padding,
+            stride=stride,
         ),
     )
 
@@ -1180,6 +1058,9 @@ def build_client_response(
     client_count: int = 0,
     client_id: str = "",
     iteration_count: int = 1,
+    result_artifact_id: str = "",
+    result_artifact: ArtifactDescriptor | None = None,
+    response_payload: FixedMatrixVectorResponsePayload | SpatialConvolutionResponsePayload | None = None,
 ) -> RuntimeEnvelope:
     """Create a main-node response to a client join or request."""
 
@@ -1200,12 +1081,15 @@ def build_client_response(
             timestamp_ms=timestamp_ms,
             status_code=status_code,
             error_message=error_message,
-            output_length=output_length,
-            output_vector=output_vector,
             worker_count=worker_count,
             client_count=client_count,
             client_id=client_id,
             iteration_count=iteration_count,
+            response_payload=response_payload,
+            result_artifact=result_artifact,
+            result_artifact_id=result_artifact_id,
+            output_length=output_length,
+            output_vector=output_vector,
         ),
     )
 
@@ -1216,15 +1100,26 @@ def build_task_assign(
     node_id: str,
     task_id: str,
     method: str,
-    row_start: int,
-    row_end: int,
-    vector_data: bytes,
+    row_start: int = 0,
+    row_end: int = 0,
+    vector_data: bytes = b"",
     *,
     object_id: str = "",
     stream_id: str = "",
     timestamp_ms: int | None = None,
     vector_length: int | None = None,
     iteration_count: int = 1,
+    start_oc: int = 0,
+    end_oc: int = 0,
+    tensor_h: int = 0,
+    tensor_w: int = 0,
+    channels_in: int = 0,
+    channels_out: int = 0,
+    kernel_size: int = 0,
+    padding: int = 0,
+    stride: int = 1,
+    weight_data: bytes = b"",
+    task_payload: FixedMatrixVectorTaskPayload | SpatialConvolutionTaskPayload | None = None,
 ) -> RuntimeEnvelope:
     """Create one task assignment message for a worker."""
 
@@ -1245,11 +1140,22 @@ def build_task_assign(
             object_id=object_id,
             stream_id=stream_id,
             timestamp_ms=timestamp_ms,
+            iteration_count=iteration_count,
+            task_payload=task_payload,
             row_start=row_start,
             row_end=row_end,
             vector_length=vector_length,
             vector_data=vector_data,
-            iteration_count=iteration_count,
+            start_oc=start_oc,
+            end_oc=end_oc,
+            tensor_h=tensor_h,
+            tensor_w=tensor_w,
+            channels_in=channels_in,
+            channels_out=channels_out,
+            kernel_size=kernel_size,
+            padding=padding,
+            stride=stride,
+            weight_data=weight_data,
         ),
     )
 
@@ -1312,13 +1218,20 @@ def build_task_result(
     node_id: str,
     task_id: str,
     status_code: int,
-    row_start: int,
-    row_end: int,
-    output_vector: bytes,
+    row_start: int = 0,
+    row_end: int = 0,
+    output_vector: bytes = b"",
     *,
     timestamp_ms: int | None = None,
     output_length: int | None = None,
     iteration_count: int = 1,
+    start_oc: int = 0,
+    end_oc: int = 0,
+    output_h: int = 0,
+    output_w: int = 0,
+    result_artifact_id: str = "",
+    result_artifact: ArtifactDescriptor | None = None,
+    result_payload: FixedMatrixVectorResultPayload | SpatialConvolutionResultPayload | None = None,
 ) -> RuntimeEnvelope:
     """Create a task-result message from a worker."""
 
@@ -1337,11 +1250,18 @@ def build_task_result(
             task_id=task_id,
             timestamp_ms=timestamp_ms,
             status_code=status_code,
+            iteration_count=iteration_count,
+            result_payload=result_payload,
+            result_artifact=result_artifact,
             row_start=row_start,
             row_end=row_end,
             output_length=output_length,
             output_vector=output_vector,
-            iteration_count=iteration_count,
+            start_oc=start_oc,
+            end_oc=end_oc,
+            output_h=output_h,
+            output_w=output_w,
+            result_artifact_id=result_artifact_id,
         ),
     )
 
@@ -1359,6 +1279,10 @@ def describe_message_kind(kind: MessageKind) -> str:
         return RUNTIME_MSG_HEARTBEAT_OK
     if kind == MessageKind.CLIENT_JOIN:
         return RUNTIME_MSG_CLIENT_JOIN
+    if kind == MessageKind.CLIENT_INFO_REQUEST:
+        return RUNTIME_MSG_CLIENT_INFO_REQUEST
+    if kind == MessageKind.CLIENT_INFO_REPLY:
+        return RUNTIME_MSG_CLIENT_INFO_REPLY
     if kind == MessageKind.CLIENT_REQUEST:
         return RUNTIME_MSG_CLIENT_REQUEST
     if kind == MessageKind.CLIENT_RESPONSE:
@@ -1371,5 +1295,10 @@ def describe_message_kind(kind: MessageKind) -> str:
         return RUNTIME_MSG_TASK_FAIL
     if kind == MessageKind.TASK_RESULT:
         return RUNTIME_MSG_TASK_RESULT
+    if kind == MessageKind.ARTIFACT_RELEASE:
+        return RUNTIME_MSG_ARTIFACT_RELEASE
+    if kind == MessageKind.WORKER_UPDATE:
+        return RUNTIME_MSG_WORKER_UPDATE
     return kind.name
+
 

@@ -12,6 +12,8 @@ build/
 develop-eggs/
 dist/
 downloads/
+download/*
+!download/.gitkeep
 eggs/
 .eggs/
 lib/

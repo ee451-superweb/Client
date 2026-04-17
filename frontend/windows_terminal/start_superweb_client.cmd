@@ -9,14 +9,22 @@ if errorlevel 1 (
   exit /b
 )
 
-if exist ".venv\Scripts\python.exe" (
-  ".venv\Scripts\python.exe" frontend\windows_terminal\terminal_client.py
-) else (
-  py -3 frontend\windows_terminal\terminal_client.py 2>nul
+if not exist ".venv\Scripts\python.exe" (
+  echo Preparing Client\.venv and Python dependencies...
+  py -3 setup.py 2>nul
   if errorlevel 1 (
-    python frontend\windows_terminal\terminal_client.py
+    python setup.py
+    if errorlevel 1 exit /b %ERRORLEVEL%
   )
 )
+
+if not exist ".venv\Scripts\python.exe" (
+  echo Failed to prepare Client\.venv.
+  pause
+  exit /b 1
+)
+
+".venv\Scripts\python.exe" frontend\windows_terminal\terminal_client.py
 
 set EXIT_CODE=%ERRORLEVEL%
 if not "%EXIT_CODE%"=="0" (

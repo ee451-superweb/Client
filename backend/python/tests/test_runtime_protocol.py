@@ -8,14 +8,30 @@ import unittest
 from pathlib import Path
 
 CLIENT_ROOT = Path(__file__).resolve().parents[3]
-PYTHON_BACKEND_ROOT = CLIENT_ROOT / "backend" / "python"
-if str(PYTHON_BACKEND_ROOT) not in sys.path:
-    sys.path.insert(0, str(PYTHON_BACKEND_ROOT))
+if str(CLIENT_ROOT) not in sys.path:
+    sys.path.insert(0, str(CLIENT_ROOT))
 
-from superweb_client.constants import METHOD_FIXED_MATRIX_VECTOR_MULTIPLICATION, METHOD_FREE_CONTENT, SUPERWEB_CLIENT_NAME  # noqa: E402
+from client_bootstrap import ensure_python_backend_on_syspath  # noqa: E402
+
+ensure_python_backend_on_syspath()
+
+from superweb_client.constants import (  # noqa: E402
+    METHOD_FIXED_MATRIX_VECTOR_MULTIPLICATION,
+    METHOD_FREE_CONTENT,
+    METHOD_SPATIAL_CONVOLUTION,
+    SUPERWEB_CLIENT_NAME,
+)
+from superweb_client.wire.control_plane_message import ArtifactDescriptor  # noqa: E402
 from superweb_client.vector import build_request_vector_spec, generate_default_request_vector_bytes  # noqa: E402
 from superweb_client.wire.runtime import (  # noqa: E402
     MessageKind,
+    FixedMatrixVectorRequestPayload,
+    SpatialConvolutionRequestPayload,
+    SpatialConvolutionResponsePayload,
+    SpatialConvolutionResultPayload,
+    build_client_info_reply,
+    build_client_info_request,
+    build_heartbeat_ok,
     build_client_join,
     build_client_request,
     build_client_response,
@@ -31,6 +47,24 @@ from superweb_client.wire.runtime import (  # noqa: E402
 
 
 class RuntimeProtocolTests(unittest.TestCase):
+    def test_heartbeat_ok_round_trip(self) -> None:
+        heartbeat_ok = parse_envelope(
+            encode_envelope(
+                build_heartbeat_ok(
+                    "worker-1",
+                    123456,
+                    123999,
+                    active_task_ids=["task-1"],
+                )
+            )
+        )
+
+        self.assertEqual(heartbeat_ok.kind, MessageKind.HEARTBEAT_OK)
+        self.assertIsNotNone(heartbeat_ok.heartbeat_ok)
+        assert heartbeat_ok.heartbeat_ok is not None
+        self.assertEqual(heartbeat_ok.heartbeat_ok.node_name, "worker-1")
+        self.assertEqual(heartbeat_ok.heartbeat_ok.active_task_ids, ("task-1",))
+
     def test_client_join_request_round_trip(self) -> None:
         vector_spec = build_request_vector_spec()
         vector_data = generate_default_request_vector_bytes()
@@ -60,6 +94,86 @@ class RuntimeProtocolTests(unittest.TestCase):
         self.assertEqual(request.client_request.vector_length, vector_spec.length)
         self.assertEqual(request.client_request.iteration_count, 9)
         self.assertEqual(request.client_request.vector_data, vector_data)
+        self.assertIsInstance(request.client_request.request_payload, FixedMatrixVectorRequestPayload)
+
+    def test_client_info_round_trip(self) -> None:
+        info_request = parse_envelope(
+            encode_envelope(
+                build_client_info_request(
+                    client_id="client-7",
+                    client_name="windows-terminal",
+                    timestamp_ms=123456789,
+                )
+            )
+        )
+        info_reply = parse_envelope(
+            encode_envelope(
+                build_client_info_reply(
+                    client_id="client-7",
+                    request_timestamp_ms=123456789,
+                    reply_timestamp_ms=123456999,
+                    timeout_ms=5000,
+                    has_active_tasks=True,
+                    active_request_ids=["req-a", "req-b"],
+                )
+            )
+        )
+
+        self.assertEqual(info_request.kind, MessageKind.CLIENT_INFO_REQUEST)
+        self.assertEqual(info_request.client_info_request.client_id, "client-7")
+        self.assertEqual(info_request.client_info_request.client_name, "windows-terminal")
+        self.assertEqual(info_reply.kind, MessageKind.CLIENT_INFO_REPLY)
+        self.assertEqual(info_reply.client_info_reply.client_id, "client-7")
+        self.assertTrue(info_reply.client_info_reply.has_active_tasks)
+        self.assertEqual(info_reply.client_info_reply.active_request_ids, ("req-a", "req-b"))
+
+    def test_spatial_request_response_round_trip(self) -> None:
+        request = parse_envelope(
+            encode_envelope(
+                build_client_request(
+                    client_name=SUPERWEB_CLIENT_NAME,
+                    request_id="conv-1",
+                    method=METHOD_SPATIAL_CONVOLUTION,
+                    vector_data=b"",
+                    object_id="spatial_convolution/test",
+                    iteration_count=2,
+                    request_payload=SpatialConvolutionRequestPayload(),
+                )
+            )
+        )
+        response = parse_envelope(
+            encode_envelope(
+                build_client_response(
+                    request_id="conv-1",
+                    status_code=200,
+                    method=METHOD_SPATIAL_CONVOLUTION,
+                    response_payload=SpatialConvolutionResponsePayload(
+                        output_length=1024,
+                        output_vector=b"",
+                        result_artifact_id="artifact-1",
+                    ),
+                    result_artifact=ArtifactDescriptor(
+                        artifact_id="artifact-1",
+                        content_type="application/octet-stream",
+                        size_bytes=4096,
+                        checksum="abc123",
+                        producer_node_id="main-node",
+                        transfer_host="127.0.0.1",
+                        transfer_port=53000,
+                        chunk_size=262144,
+                        ready=True,
+                    ),
+                    iteration_count=2,
+                )
+            )
+        )
+
+        self.assertEqual(request.client_request.method, METHOD_SPATIAL_CONVOLUTION)
+        self.assertIsInstance(request.client_request.request_payload, SpatialConvolutionRequestPayload)
+        self.assertEqual(request.client_request.object_id, "spatial_convolution/test")
+        self.assertEqual(response.client_response.result_artifact_id, "artifact-1")
+        self.assertIsNotNone(response.client_response.result_artifact)
+        self.assertEqual(response.client_response.result_artifact.transfer_port, 53000)
 
     def test_client_response_round_trip(self) -> None:
         response = parse_envelope(
@@ -178,6 +292,42 @@ class RuntimeProtocolTests(unittest.TestCase):
         self.assertEqual(task_result.kind, MessageKind.TASK_RESULT)
         self.assertEqual(task_result.task_result.output_length, 2)
         self.assertEqual(task_result.task_result.iteration_count, 12)
+
+        spatial_result = parse_envelope(
+            encode_envelope(
+                build_task_result(
+                    request_id="conv-1",
+                    node_id="worker-2",
+                    task_id="conv-1:worker-2",
+                    status_code=200,
+                    iteration_count=3,
+                    result_payload=SpatialConvolutionResultPayload(
+                        start_oc=8,
+                        end_oc=16,
+                        output_h=32,
+                        output_w=32,
+                        output_length=8192,
+                        output_vector=b"",
+                        result_artifact_id="artifact-2",
+                    ),
+                    result_artifact=ArtifactDescriptor(
+                        artifact_id="artifact-2",
+                        content_type="application/octet-stream",
+                        size_bytes=32768,
+                        checksum="def456",
+                        producer_node_id="worker-2",
+                        transfer_host="10.0.0.2",
+                        transfer_port=54000,
+                        chunk_size=262144,
+                        ready=True,
+                    ),
+                )
+            )
+        )
+        self.assertEqual(spatial_result.task_result.start_oc, 8)
+        self.assertEqual(spatial_result.task_result.end_oc, 16)
+        self.assertEqual(spatial_result.task_result.result_artifact_id, "artifact-2")
+        self.assertEqual(spatial_result.task_result.result_artifact.transfer_host, "10.0.0.2")
 
     def test_framed_send_receive_round_trip(self) -> None:
         left, right = socket.socketpair()

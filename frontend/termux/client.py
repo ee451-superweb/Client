@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 import sys
 import time
 from pathlib import Path
 
 CLIENT_ROOT = Path(__file__).resolve().parents[2]
-PYTHON_BACKEND_ROOT = CLIENT_ROOT / "backend" / "python"
-if str(PYTHON_BACKEND_ROOT) not in sys.path:
-    sys.path.insert(0, str(PYTHON_BACKEND_ROOT))
+if str(CLIENT_ROOT) not in sys.path:
+    sys.path.insert(0, str(CLIENT_ROOT))
+
+from client_bootstrap import ensure_python_backend_on_syspath  # noqa: E402
+
+ensure_python_backend_on_syspath()
 
 from superweb_client.constants import (  # noqa: E402
     DEFAULT_BUFFER_SIZE,
@@ -54,7 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="How many times the cluster should execute the same request math before responding.",
     )
     parser.add_argument("--vector-seed", type=lambda raw: int(raw, 0), default=DEFAULT_VECTOR_SEED, help="Seed used for the deterministic 32K request vector.")
-    parser.add_argument("--timeout", type=float, default=DEFAULT_TCP_CONNECT_TIMEOUT, help="Socket timeout in seconds.")
+    parser.add_argument("--timeout", type=float, default=DEFAULT_TCP_CONNECT_TIMEOUT, help="Socket timeout in seconds. Defaults to 30.")
     parser.add_argument("--preview-count", type=int, default=8, help="How many output floats to print from the response head.")
     parser.add_argument("--save-output", help="Optional path for saving the response output vector bytes.")
     parser.add_argument("--multicast-group", default=DEFAULT_MULTICAST_GROUP, help="mDNS multicast group.")
@@ -152,11 +156,20 @@ def main() -> int:
         if response.error_message:
             print(f"error_message={response.error_message}", flush=True)
         if response.status_code == STATUS_OK:
+            if result.saved_output_path is not None:
+                print(f"output_saved={result.saved_output_path}", flush=True)
             print(f"output_preview={_preview(result.output_values, args.preview_count)}", flush=True)
-        if args.save_output and response.output_vector:
+        if args.save_output and (
+            result.saved_output_path is not None
+            or result.output_bytes
+            or response.output_vector
+        ):
             output_path = Path(args.save_output)
             output_path.parent.mkdir(parents=True, exist_ok=True)
-            output_path.write_bytes(response.output_vector)
+            if result.saved_output_path is not None and result.saved_output_path.exists():
+                shutil.copyfile(result.saved_output_path, output_path)
+            else:
+                output_path.write_bytes(result.output_bytes or response.output_vector)
             print(f"saved response bytes to {output_path}", flush=True)
         return 0 if response.status_code == STATUS_OK else 1
     except (OSError, RuntimeError, ValueError, ConnectionError) as exc:

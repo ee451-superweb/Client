@@ -6,9 +6,12 @@ import sys
 from pathlib import Path
 
 CLIENT_ROOT = Path(__file__).resolve().parents[2]
-PYTHON_BACKEND_ROOT = CLIENT_ROOT / "backend" / "python"
-if str(PYTHON_BACKEND_ROOT) not in sys.path:
-    sys.path.insert(0, str(PYTHON_BACKEND_ROOT))
+if str(CLIENT_ROOT) not in sys.path:
+    sys.path.insert(0, str(CLIENT_ROOT))
+
+from client_bootstrap import ensure_python_backend_on_syspath  # noqa: E402
+
+ensure_python_backend_on_syspath()
 
 from superweb_client.interactive import run_interactive_client  # noqa: E402
 
