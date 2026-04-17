@@ -7,6 +7,7 @@ The project is organized around a simple split:
 - `assets/`: shared branding or static assets
 - `backend/`: reusable implementation layers
 - `frontend/`: user-facing launchers or future UI shells
+- `client_bootstrap.py`: shared Python path bootstrap for script-style entrypoints
 
 That keeps protocol logic and vector generation separate from the programs that
 people actually launch.
@@ -14,10 +15,11 @@ people actually launch.
 ## Layout
 
 - `assets/branding/`: shared project icon assets used by the desktop frontend
+- `client_bootstrap.py`: shared helper that puts `Client/` and `backend/python/` on `sys.path`
 - `backend/python/superweb_client/`: shared Python backend used by current terminal frontends
 - `backend/python/tests/`: Python backend protocol and vector tests
 - `backend/windows_native/`: native Windows C++ backend used by the WinUI3 frontend
-- `proto/`: client-local mirror of `superweb_cluster_runtime.proto`
+- `proto/`: client-local mirror of the current runtime proto, kept in sync with `backend/python/superweb_client/wire/proto/`
 - `frontend/termux/`: Termux-oriented Python terminal frontends
 - `frontend/windows_terminal/`: Windows terminal frontend and temporary firewall helper
 - `frontend/windows_winui3/`: WinUI3 desktop frontend with a chat-style UI
@@ -28,6 +30,7 @@ At a glance:
 
 ```text
 Client/
+├── client_bootstrap.py
 ├── assets/
 │   └── branding/
 ├── backend/
@@ -35,6 +38,7 @@ Client/
 │   │   ├── superweb_client/
 │   │   └── tests/
 │   └── windows_native/
+├── download/
 ├── frontend/
 │   ├── termux/
 │   ├── windows_terminal/
@@ -55,10 +59,11 @@ This repo has two very different dependency profiles:
 
 - Termux frontend:
   - `python3` 3.10 or newer
-  - no third-party Python packages are required right now; the Python client code uses the standard library only
+  - a project-local `.venv`
+  - Python packages from `requirements.txt`, including `numpy` and `protobuf`
 - Windows terminal frontend:
   - Windows 10/11
-  - `python` 3.10 or newer
+  - `python` 3.10 or newer for the first-time `Client/.venv` bootstrap
   - administrator elevation if you want the temporary UDP 5353 firewall rules to be added automatically
 - WinUI3 portable distribution under `frontend/windows_winui3/dist/`:
   - Windows 10 version 2004 or newer, x64
@@ -69,6 +74,7 @@ This repo has two very different dependency profiles:
 
 - Python frontend/backend development:
   - `python` 3.10 or newer
+  - `python setup.py` from the `Client/` root to create `.venv` and install `numpy`, `protobuf`, and the related Python tooling
 - WinUI3 frontend development:
   - `.NET SDK 9.0.115`, pinned by [global.json](C:/Users/dongm/ee451/Client/global.json)
   - Windows 10/11 x64
@@ -84,13 +90,20 @@ This repo has two very different dependency profiles:
 
 ## Current Request Model
 
-The client currently supports one structured method:
+The client currently supports two structured methods:
 
 - `fixed_matrix_vector_multiplication`
+- `spatial_convolution`
 
-For that method, the client generates a deterministic 32K float32 request
-vector and sends it to the main node. The client does not generate the 2 GiB
-matrix; that matrix stays on the compute side of the cluster.
+For `fixed_matrix_vector_multiplication`, the client generates a deterministic
+32K float32 request vector and sends it to the main node. The client does not
+generate the 2 GiB matrix; that matrix stays on the compute side of the
+cluster.
+
+For `spatial_convolution`, the client sends a typed request that resolves to
+either the named `test` workload or the named `runtime` workload. The tensor
+and weight data remain on the cluster side; the client only selects the method,
+workload, and metadata such as `object_id` / `stream_id`.
 
 Every structured request can also include an `iteration_count`, which tells
 the cluster how many times to execute the same math before returning the final
@@ -106,6 +119,33 @@ The interactive launchers also support sending free UTF-8 content with method
 protocol debugging, even if the current main node may reject methods it does not
 implement yet.
 
+Returned vectors and matrices are saved automatically under:
+
+```text
+Client/download/
+```
+
+Small in-band responses are written there directly, and large artifact-backed
+responses are fetched there through the data plane.
+
+The Python client session keeps a background liveness loop only while it still
+has an active request in flight. During that window it sends
+`CLIENT_INFO_REQUEST` every 5 seconds, treats each matching
+`CLIENT_INFO_REPLY` as a successful refresh, and marks the cluster as dead only
+after 10 consecutive missed replies. After the request finishes, the client
+stops polling again.
+
+## Python Environment
+
+Prepare the client-local Python environment from the `Client/` directory:
+
+```bash
+python setup.py
+```
+
+That creates `Client/.venv` and installs the Python packages listed in
+[requirements.txt](C:/Users/dongm/ee451/Client/requirements.txt).
+
 ## Entrypoints
 
 ### Windows users
@@ -119,12 +159,16 @@ frontend\windows_terminal\start_superweb_client.cmd
 What it does:
 
 - opens a terminal client menu
+- prepares `Client/.venv` from `requirements.txt` if it does not exist yet
 - temporarily adds Windows Firewall rules for UDP traffic involving mDNS port `5353`
 - removes those temporary rules when the program exits
 - lets you choose:
   - immediately generate a deterministic 32K vector and send `fixed_matrix_vector_multiplication`
+  - send `spatial_convolution/test`
+  - send `spatial_convolution/runtime`
   - send free UTF-8 content
   - exit
+- saves returned vectors or matrices into `Client/download/`
 
 The Windows launcher currently uses the Python backend under
 `backend/python/`. The native Windows backend is not the active terminal
@@ -176,12 +220,14 @@ and was not a practical distribution format.
 Launch:
 
 ```bash
-python3 frontend/termux/terminal_client.py
+.venv/bin/python frontend/termux/terminal_client.py
 ```
 
 It provides the same interactive menu:
 
 - immediately generate a deterministic 32K vector and send `fixed_matrix_vector_multiplication`
+- send `spatial_convolution/test`
+- send `spatial_convolution/runtime`
 - send free UTF-8 content
 - exit
 
@@ -189,25 +235,26 @@ If you want a non-default request vector seed or default `object_id` / `stream_i
 pass them on the command line:
 
 ```bash
-python3 frontend/termux/terminal_client.py --vector-seed 0x1234 --object-id matrix-A --stream-id run-1
+.venv/bin/python frontend/termux/terminal_client.py --vector-seed 0x1234 --object-id matrix-A --stream-id run-1
 ```
 
 ## One-shot Python Tool
 
 ```bash
-python frontend/termux/client.py
+.venv/bin/python frontend/termux/client.py
 ```
 
 Optional direct-connect override:
 
 ```bash
-python frontend/termux/client.py 192.168.1.148 --port 52020
+.venv/bin/python frontend/termux/client.py 192.168.1.148 --port 52020
 ```
 
 Useful options:
 
+- `--timeout 30`: set the TCP connect/socket polling timeout used by the Python client; this is no longer a per-request hard timeout
 - `--vector-seed 0x1234`: change the deterministic 32K request vector
-- `--save-output out.bin`: persist the returned float32 output vector bytes
+- `--save-output out.bin`: copy the auto-saved result from `Client/download/` to another path
 - `--object-id` and `--stream-id`: populate structured request metadata
 
 ## Windows Native Backend
@@ -221,5 +268,5 @@ discovery, vector, and runtime protocol logic without embedding Python.
 Run the Python protocol tests from the `Client/` directory:
 
 ```bash
-python -m unittest backend.python.tests.test_protocol backend.python.tests.test_runtime_protocol backend.python.tests.test_vector_generator
+.venv/bin/python -m unittest backend.python.tests.test_protocol backend.python.tests.test_runtime_protocol backend.python.tests.test_vector_generator backend.python.tests.test_session
 ```

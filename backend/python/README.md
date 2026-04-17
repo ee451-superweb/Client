@@ -10,3 +10,11 @@ Contents:
 
 The Termux frontend and the current Windows terminal frontend both import this
 backend.
+
+Current backend responsibilities also include:
+
+- automatic `HEARTBEAT` acknowledgement while waiting for request results
+- background `CLIENT_INFO_REQUEST` polling only while a request is still active,
+  so terminal clients can notice when the main node disappears without polling
+  forever after an idle `CLIENT_JOIN`
+- artifact-backed large-result download handling under `Client/download/`

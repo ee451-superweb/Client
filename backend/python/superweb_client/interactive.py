@@ -19,6 +19,7 @@ from .constants import (
     DEFAULT_TCP_PORT,
     METHOD_FIXED_MATRIX_VECTOR_MULTIPLICATION,
     METHOD_FREE_CONTENT,
+    METHOD_SPATIAL_CONVOLUTION,
 )
 from .session import RequestResult, SuperWebClientSession, connect_session, resolve_main_node_endpoint
 from .vector import DEFAULT_VECTOR_LENGTH, DEFAULT_VECTOR_SEED, generate_default_request_vector_values
@@ -32,7 +33,7 @@ def build_terminal_parser(description: str) -> argparse.ArgumentParser:
     parser.add_argument("host", nargs="?", help="Optional main-node host or IP override.")
     parser.add_argument("--port", type=int, help="Optional main-node TCP port override.")
     parser.add_argument("--client-name", default=DEFAULT_CLIENT_NAME, help="Client name sent to the main node.")
-    parser.add_argument("--timeout", type=float, default=DEFAULT_TCP_CONNECT_TIMEOUT, help="Socket timeout in seconds.")
+    parser.add_argument("--timeout", type=float, default=DEFAULT_TCP_CONNECT_TIMEOUT, help="Socket timeout in seconds. Defaults to 30.")
     parser.add_argument("--preview-count", type=int, default=8, help="How many response floats to preview.")
     parser.add_argument(
         "--vector-seed",
@@ -60,6 +61,11 @@ def build_terminal_parser(description: str) -> argparse.ArgumentParser:
 
 def _request_id_from_clock(prefix: str = "client") -> str:
     return f"{prefix}-{int(time.time() * 1000)}"
+
+
+def _auto_spatial_object_id(workload: str) -> str:
+    normalized_workload = workload.strip().lower() or "test"
+    return f"spatial_convolution/{_request_id_from_clock('spatial-object')}/{normalized_workload}"
 
 
 def _preview(values: list[float], count: int) -> str:
@@ -90,15 +96,38 @@ def _print_response(result: RequestResult, preview_count: int) -> None:
     )
     if response.error_message:
         print(f"error_message={response.error_message}", flush=True)
+    if result.saved_output_path is not None:
+        print(f"output_saved={result.saved_output_path}", flush=True)
     if result.output_values:
         print(f"output_preview={_preview(result.output_values, preview_count)}", flush=True)
         return
 
-    text_preview = _decode_text_preview(response.output_vector)
+    raw_output = result.output_bytes or response.output_vector
+    text_preview = _decode_text_preview(raw_output)
     if text_preview:
         print(f"output_text={text_preview}", flush=True)
-    elif response.output_vector:
-        print(f"output_bytes={len(response.output_vector)}", flush=True)
+    elif raw_output:
+        print(f"output_bytes={len(raw_output)}", flush=True)
+
+
+def _send_spatial_request(session: SuperWebClientSession, args: argparse.Namespace, workload: str) -> None:
+    object_id = _prompt_optional(f"object id [press Enter for auto id ending in /{workload}]: ")
+    resolved_object_id = object_id or _auto_spatial_object_id(workload)
+    print(
+        f"sending {METHOD_SPATIAL_CONVOLUTION} "
+        f"workload={workload} object_id={resolved_object_id} "
+        f"iteration_count={args.iteration_count}",
+        flush=True,
+    )
+    result = session.request_spatial_convolution(
+        client_name=args.client_name,
+        request_id=_request_id_from_clock(f"spatial-{workload}"),
+        workload=workload,
+        object_id=resolved_object_id,
+        iteration_count=args.iteration_count,
+        stream_id=args.stream_id,
+    )
+    _print_response(result, args.preview_count)
 
 
 def _prompt_optional(prompt: str) -> str:
@@ -193,19 +222,25 @@ def run_interactive_client(argv: list[str] | None, *, description: str) -> int:
             print("", flush=True)
             print("superweb-client menu", flush=True)
             print(f"1. Generate and send {METHOD_FIXED_MATRIX_VECTOR_MULTIPLICATION}", flush=True)
-            print("2. Send free content", flush=True)
-            print("3. Exit", flush=True)
+            print(f"2. Send {METHOD_SPATIAL_CONVOLUTION} /test", flush=True)
+            print(f"3. Send {METHOD_SPATIAL_CONVOLUTION} /runtime", flush=True)
+            print("4. Send free content", flush=True)
+            print("5. Exit", flush=True)
             choice = input("> ").strip()
 
             if choice == "1":
                 _send_fixed_request(session, args)
             elif choice == "2":
-                _send_free_content(session, args)
+                _send_spatial_request(session, args, "test")
             elif choice == "3":
+                _send_spatial_request(session, args, "runtime")
+            elif choice == "4":
+                _send_free_content(session, args)
+            elif choice == "5":
                 print("bye", flush=True)
                 return 0
             else:
-                print("please choose 1, 2, or 3", flush=True)
+                print("please choose 1, 2, 3, 4, or 5", flush=True)
     except KeyboardInterrupt:
         print("\ninterrupted", flush=True)
         return 130

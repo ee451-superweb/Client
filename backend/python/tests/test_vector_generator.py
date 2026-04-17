@@ -7,9 +7,12 @@ import unittest
 from pathlib import Path
 
 CLIENT_ROOT = Path(__file__).resolve().parents[3]
-PYTHON_BACKEND_ROOT = CLIENT_ROOT / "backend" / "python"
-if str(PYTHON_BACKEND_ROOT) not in sys.path:
-    sys.path.insert(0, str(PYTHON_BACKEND_ROOT))
+if str(CLIENT_ROOT) not in sys.path:
+    sys.path.insert(0, str(CLIENT_ROOT))
+
+from client_bootstrap import ensure_python_backend_on_syspath  # noqa: E402
+
+ensure_python_backend_on_syspath()
 
 from superweb_client.vector import (  # noqa: E402
     DEFAULT_VECTOR_LENGTH,
