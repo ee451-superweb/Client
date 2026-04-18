@@ -18,3 +18,5 @@ Current backend responsibilities also include:
   so terminal clients can notice when the main node disappears without polling
   forever after an idle `CLIENT_JOIN`
 - artifact-backed large-result download handling under `Client/download/`
+  where `cluster_artifact_id` is only the transfer/storage handle and
+  `downloaded_to` is the actual local saved path

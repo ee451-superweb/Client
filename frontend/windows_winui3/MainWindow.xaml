@@ -69,7 +69,7 @@
                             <TextBox x:Name="VectorSeedTextBox" Header="32K vector seed" Text="0x0FEDCBA987654321" />
                             <TextBox x:Name="IterationCountTextBox" Header="Iteration count per request" Text="1" />
                             <ComboBox x:Name="AutoRequestKindComboBox" SelectedIndex="0">
-                                <ComboBoxItem Content="Send fixed_matrix_vector_multiplication" />
+                                <ComboBoxItem Content="Send gemv" />
                                 <ComboBoxItem Content="Send typed text with a method" />
                             </ComboBox>
                             <TextBox

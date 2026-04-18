@@ -30,7 +30,7 @@ What it does:
 
 Notes:
 
-- the current cluster runtime fully supports `fixed_matrix_vector_multiplication`
+- the current cluster runtime fully supports `gemv`
 - typed text requests are still useful for protocol experiments, but the main
   node may respond with `unsupported method`
 - the app tries to add temporary Windows Firewall rules for mDNS discovery when

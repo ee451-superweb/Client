@@ -24,7 +24,7 @@ Current responsibilities:
 - discover the main node over mDNS
 - open and manage one TCP client session
 - send `CLIENT_JOIN`
-- send `CLIENT_REQUEST` for `fixed_matrix_vector_multiplication`
+- send `CLIENT_REQUEST` for `gemv`
 - send typed `CLIENT_REQUEST` payloads such as `free_content`
 - decode `CLIENT_RESPONSE`
 - expose a stable C ABI for higher-level Windows UI integrations

@@ -399,7 +399,7 @@ bool send_client_join(
         error_message_capacity);
 }
 
-bool send_fixed_matrix_vector_request(
+bool send_gemv_request(
     SOCKET socket_handle,
     const std::string& client_name,
     const std::string& request_id,
@@ -416,7 +416,7 @@ bool send_fixed_matrix_vector_request(
         build_client_request_envelope(
             client_name,
             request_id,
-            kMethodFixedMatrixVectorMultiplication,
+            kMethodGemvMultiplication,
             object_id,
             stream_id,
             timestamp_ms,

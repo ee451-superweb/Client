@@ -14,7 +14,7 @@ namespace SuperWebClient.WinUI3;
 
 public sealed partial class MainWindow : Window, INotifyPropertyChanged
 {
-    private const string FixedMethod = "fixed_matrix_vector_multiplication";
+    private const string GemvMethod = "gemv";
     private const double AutoSendCadenceSeconds = 1.0;
     private static readonly nint DpiAwarenessContextUnaware = new(-1);
     private static readonly nint DpiAwarenessContextSystemAware = new(-2);
@@ -52,7 +52,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             "WinUI3 frontend is ready.\n"
             + "This UI behaves like a chat window: you can send the fixed 32K vector, type free-form content, or start an automatic sender.");
         AddSystemMessage(
-            "The current cluster runtime only guarantees fixed_matrix_vector_multiplication.\n"
+            "The current cluster runtime only guarantees gemv.\n"
             + "Manual text requests are still useful for protocol debugging, even if the cluster responds with 'unsupported method'.");
         AddSystemMessage(
             "Automatic sending uses a built-in cadence of 1 second.\n"
@@ -242,7 +242,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             AddUserMessage(
                 header: isAutomated ? "Auto sender" : "You",
                 body:
-                $"Send {FixedMethod}\n"
+                $"Send {GemvMethod}\n"
                 + $"vector_length=32768\n"
                 + $"seed=0x{vectorSeed:X16}\n"
                 + $"iteration_count={iterationCount}",

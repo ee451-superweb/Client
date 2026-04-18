@@ -136,7 +136,7 @@ public sealed class NativeClientBackend : IDisposable
             var nativeOptions = options.Value;
 
             EnsureNativeCall(
-                error => swc_request_fixed_matrix_vector(
+                error => swc_request_gemv(
                     _handle,
                     ref nativeOptions,
                     vectorBuffer.values,
@@ -336,7 +336,7 @@ public sealed class NativeClientBackend : IDisposable
         uint error_message_capacity);
 
     [DllImport(BackendDllName, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int swc_request_fixed_matrix_vector(
+    private static extern int swc_request_gemv(
         IntPtr handle,
         ref SwcRequestOptions options,
         IntPtr input_values,

@@ -92,15 +92,15 @@ This repo has two very different dependency profiles:
 
 The client currently supports two structured methods:
 
-- `fixed_matrix_vector_multiplication`
-- `spatial_convolution`
+- `gemv`
+- `conv2d`
 
-For `fixed_matrix_vector_multiplication`, the client generates a deterministic
+For `gemv`, the client generates a deterministic
 32K float32 request vector and sends it to the main node. The client does not
 generate the 2 GiB matrix; that matrix stays on the compute side of the
 cluster.
 
-For `spatial_convolution`, the client sends a typed request that resolves to
+For `conv2d`, the client sends a typed request that resolves to
 either the named `test` workload or the named `runtime` workload. The tensor
 and weight data remain on the cluster side; the client only selects the method,
 workload, and metadata such as `object_id` / `stream_id`.
@@ -127,6 +127,10 @@ Client/download/
 
 Small in-band responses are written there directly, and large artifact-backed
 responses are fetched there through the data plane.
+
+When the terminal frontends show `cluster_artifact_id=...`, that value is only
+the cluster-side storage handle used for artifact transfer. The actual local
+file saved on your machine is shown separately as `downloaded_to=...`.
 
 The Python client session keeps a background liveness loop only while it still
 has an active request in flight. During that window it sends
@@ -163,9 +167,8 @@ What it does:
 - temporarily adds Windows Firewall rules for UDP traffic involving mDNS port `5353`
 - removes those temporary rules when the program exits
 - lets you choose:
-  - immediately generate a deterministic 32K vector and send `fixed_matrix_vector_multiplication`
-  - send `spatial_convolution/test`
-  - send `spatial_convolution/runtime`
+  - immediately generate a deterministic 32K vector and send `gemv`
+  - send `conv2d` with `small`, `mid`, or `large` size
   - send free UTF-8 content
   - exit
 - saves returned vectors or matrices into `Client/download/`
@@ -225,9 +228,8 @@ Launch:
 
 It provides the same interactive menu:
 
-- immediately generate a deterministic 32K vector and send `fixed_matrix_vector_multiplication`
-- send `spatial_convolution/test`
-- send `spatial_convolution/runtime`
+- immediately generate a deterministic 32K vector and send `gemv`
+- send `conv2d` with `small`, `mid`, or `large` size
 - send free UTF-8 content
 - exit
 

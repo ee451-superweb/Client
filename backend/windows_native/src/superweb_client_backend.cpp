@@ -290,7 +290,7 @@ int SWC_CALL swc_join_client(
     return 1;
 }
 
-int SWC_CALL swc_request_fixed_matrix_vector(
+int SWC_CALL swc_request_gemv(
     SwcClientHandle handle,
     const SwcRequestOptions* options,
     const float* input_values,
@@ -330,7 +330,7 @@ int SWC_CALL swc_request_fixed_matrix_vector(
 
     // The Windows frontend only needs to supply the 32K request vector; the
     // matrix itself stays on the cluster side.
-    if (!swc::send_fixed_matrix_vector_request(
+    if (!swc::send_gemv_request(
             session->socket_handle,
             client_name,
             request_id.empty() ? swc::make_request_id() : request_id,

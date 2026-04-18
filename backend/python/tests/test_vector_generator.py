@@ -17,6 +17,7 @@ ensure_python_backend_on_syspath()
 from superweb_client.vector import (  # noqa: E402
     DEFAULT_VECTOR_LENGTH,
     DEFAULT_VECTOR_SEED,
+    SMALL_VECTOR_LENGTH,
     build_request_vector_spec,
     generate_default_request_vector_bytes,
     generate_default_request_vector_values,
@@ -34,6 +35,11 @@ class RequestVectorGeneratorTests(unittest.TestCase):
         second = generate_default_request_vector_bytes(seed=DEFAULT_VECTOR_SEED)
         self.assertEqual(first, second)
         self.assertEqual(len(first), DEFAULT_VECTOR_LENGTH * 4)
+
+    def test_small_request_shape_matches_lightweight_contract(self) -> None:
+        spec = build_request_vector_spec(size="small")
+        self.assertEqual(spec.length, SMALL_VECTOR_LENGTH)
+        self.assertEqual(spec.vector_bytes, SMALL_VECTOR_LENGTH * 4)
 
     def test_value_generation_matches_byte_generation(self) -> None:
         values = generate_default_request_vector_values(seed=DEFAULT_VECTOR_SEED)

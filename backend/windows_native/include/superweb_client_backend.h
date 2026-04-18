@@ -107,7 +107,7 @@ SWC_API int SWC_CALL swc_join_client(
     char* error_message,
     uint32_t error_message_capacity);
 
-SWC_API int SWC_CALL swc_request_fixed_matrix_vector(
+SWC_API int SWC_CALL swc_request_gemv(
     SwcClientHandle handle,
     const SwcRequestOptions* options,
     const float* input_values,

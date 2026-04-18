@@ -137,7 +137,7 @@ def main() -> int:
             flush=True,
         )
 
-        result = session.request_fixed_matrix_vector(
+        result = session.request_gemv(
             client_name=args.client_name,
             request_id=request_id,
             vector_values=vector_values,
@@ -157,7 +157,7 @@ def main() -> int:
             print(f"error_message={response.error_message}", flush=True)
         if response.status_code == STATUS_OK:
             if result.saved_output_path is not None:
-                print(f"output_saved={result.saved_output_path}", flush=True)
+                print(f"downloaded_to={result.saved_output_path}", flush=True)
             print(f"output_preview={_preview(result.output_values, args.preview_count)}", flush=True)
         if args.save_output and (
             result.saved_output_path is not None

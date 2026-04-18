@@ -12,7 +12,7 @@
 namespace swc {
 
 constexpr char kDefaultClientName[] = "windows superweb client";
-constexpr char kMethodFixedMatrixVectorMultiplication[] = "fixed_matrix_vector_multiplication";
+constexpr char kMethodGemvMultiplication[] = "gemv";
 constexpr char kMethodFreeContent[] = "free_content";
 constexpr char kDefaultMulticastGroup[] = "224.0.0.251";
 constexpr char kMdnsServiceType[] = "_superweb-cluster._tcp.local.";
@@ -88,7 +88,7 @@ bool send_client_join(
     char* error_message,
     std::uint32_t error_message_capacity);
 
-bool send_fixed_matrix_vector_request(
+bool send_gemv_request(
     SOCKET socket_handle,
     const std::string& client_name,
     const std::string& request_id,

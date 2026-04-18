@@ -1,4 +1,4 @@
-﻿"""Client-local protobuf wire-format helpers for the superweb-cluster TCP runtime."""
+"""Client-local protobuf wire-format helpers for the superweb-cluster TCP runtime."""
 
 from __future__ import annotations
 
@@ -11,12 +11,13 @@ from dataclasses import InitVar, dataclass
 from superweb_client.types import ComputeHardwarePerformance, ComputePerformanceSummary, HardwareProfile, MethodPerformanceSummary
 from superweb_client.constants import (
     MAIN_NODE_NAME,
-    METHOD_FIXED_MATRIX_VECTOR_MULTIPLICATION,
-    METHOD_SPATIAL_CONVOLUTION,
+    METHOD_GEMV,
+    METHOD_CONV2D,
     RUNTIME_MSG_CLIENT_JOIN,
     RUNTIME_MSG_CLIENT_INFO_REPLY,
     RUNTIME_MSG_CLIENT_INFO_REQUEST,
     RUNTIME_MSG_CLIENT_REQUEST,
+    RUNTIME_MSG_CLIENT_REQUEST_OK,
     RUNTIME_MSG_CLIENT_RESPONSE,
     RUNTIME_MSG_ARTIFACT_RELEASE,
     RUNTIME_MSG_HEARTBEAT,
@@ -62,6 +63,7 @@ class MessageKind(enum.IntEnum):
     WORKER_UPDATE = 13
     CLIENT_INFO_REQUEST = 14
     CLIENT_INFO_REPLY = 15
+    CLIENT_REQUEST_OK = 16
 
 
 @dataclass(slots=True)
@@ -126,11 +128,23 @@ class ClientInfoReply:
     reply_timestamp_ms: int
     timeout_ms: int
     has_active_tasks: bool
-    active_request_ids: tuple[str, ...] = ()
+    active_task_ids: tuple[str, ...] = ()
 
 
 @dataclass(slots=True)
-class FixedMatrixVectorRequestPayload:
+class ClientRequestOk:
+    """Early main-node acknowledgement carrying the server-assigned task id."""
+
+    client_id: str
+    task_id: str
+    method: str
+    size: str
+    object_id: str
+    accepted_timestamp_ms: int
+
+
+@dataclass(slots=True)
+class GemvRequestPayload:
     """Method-specific request payload for fixed-matrix vector multiplication."""
 
     vector_length: int = 0
@@ -138,8 +152,8 @@ class FixedMatrixVectorRequestPayload:
 
 
 @dataclass(slots=True)
-class SpatialConvolutionRequestPayload:
-    """Method-specific request payload for spatial convolution."""
+class Conv2dRequestPayload:
+    """Method-specific request payload for conv2d."""
 
     tensor_h: int = 0
     tensor_w: int = 0
@@ -151,7 +165,7 @@ class SpatialConvolutionRequestPayload:
 
 
 @dataclass(slots=True)
-class FixedMatrixVectorTaskPayload:
+class GemvTaskPayload:
     """Method-specific task payload for fixed-matrix vector multiplication."""
 
     row_start: int = 0
@@ -161,8 +175,8 @@ class FixedMatrixVectorTaskPayload:
 
 
 @dataclass(slots=True)
-class SpatialConvolutionTaskPayload:
-    """Method-specific task payload for spatial convolution."""
+class Conv2dTaskPayload:
+    """Method-specific task payload for conv2d."""
 
     start_oc: int = 0
     end_oc: int = 0
@@ -177,7 +191,7 @@ class SpatialConvolutionTaskPayload:
 
 
 @dataclass(slots=True)
-class FixedMatrixVectorResponsePayload:
+class GemvResponsePayload:
     """Method-specific client response payload for fixed-matrix vector multiplication."""
 
     output_length: int = 0
@@ -185,8 +199,8 @@ class FixedMatrixVectorResponsePayload:
 
 
 @dataclass(slots=True)
-class SpatialConvolutionResponsePayload:
-    """Method-specific client response payload for spatial convolution."""
+class Conv2dResponsePayload:
+    """Method-specific client response payload for conv2d."""
 
     output_length: int = 0
     output_vector: bytes = b""
@@ -194,7 +208,7 @@ class SpatialConvolutionResponsePayload:
 
 
 @dataclass(slots=True)
-class FixedMatrixVectorResultPayload:
+class GemvResultPayload:
     """Method-specific task result payload for fixed-matrix vector multiplication."""
 
     row_start: int = 0
@@ -204,8 +218,8 @@ class FixedMatrixVectorResultPayload:
 
 
 @dataclass(slots=True)
-class SpatialConvolutionResultPayload:
-    """Method-specific task result payload for spatial convolution."""
+class Conv2dResultPayload:
+    """Method-specific task result payload for conv2d."""
 
     start_oc: int = 0
     end_oc: int = 0
@@ -223,11 +237,12 @@ class ClientRequest:
     request_id: str
     client_name: str
     method: str
+    size: str
     object_id: str
     stream_id: str
     timestamp_ms: int
     iteration_count: int
-    request_payload: FixedMatrixVectorRequestPayload | SpatialConvolutionRequestPayload | None = None
+    request_payload: GemvRequestPayload | Conv2dRequestPayload | None = None
     vector_length: InitVar[int] = 0
     vector_data: InitVar[bytes] = b""
     tensor_h: InitVar[int] = 0
@@ -260,11 +275,11 @@ class ClientRequest:
         padding = _initvar_or_default(padding, 0)
         stride = _initvar_or_default(stride, 1)
         if self.request_payload is None:
-            if self.method == METHOD_SPATIAL_CONVOLUTION or any(
+            if self.method == METHOD_CONV2D or any(
                 value
                 for value in (tensor_h, tensor_w, channels_in, channels_out, kernel_size, padding)
             ):
-                self.request_payload = SpatialConvolutionRequestPayload(
+                self.request_payload = Conv2dRequestPayload(
                     tensor_h=tensor_h,
                     tensor_w=tensor_w,
                     channels_in=channels_in,
@@ -274,76 +289,76 @@ class ClientRequest:
                     stride=stride,
                 )
             else:
-                self.request_payload = FixedMatrixVectorRequestPayload(
+                self.request_payload = GemvRequestPayload(
                     vector_length=vector_length,
                     vector_data=vector_data,
                 )
-        elif self.method == METHOD_FIXED_MATRIX_VECTOR_MULTIPLICATION and not isinstance(
+        elif self.method == METHOD_GEMV and not isinstance(
             self.request_payload,
-            FixedMatrixVectorRequestPayload,
+            GemvRequestPayload,
         ):
-            raise ValueError("fixed_matrix_vector_multiplication requests require a matching payload")
-        elif self.method == METHOD_SPATIAL_CONVOLUTION and not isinstance(
+            raise ValueError("gemv requests require a matching payload")
+        elif self.method == METHOD_CONV2D and not isinstance(
             self.request_payload,
-            SpatialConvolutionRequestPayload,
+            Conv2dRequestPayload,
         ):
-            raise ValueError("spatial_convolution requests require a matching payload")
+            raise ValueError("conv2d requests require a matching payload")
 
     @property
-    def fixed_matrix_vector_multiplication_payload(self) -> FixedMatrixVectorRequestPayload | None:
-        if isinstance(self.request_payload, FixedMatrixVectorRequestPayload):
+    def gemv_payload(self) -> GemvRequestPayload | None:
+        if isinstance(self.request_payload, GemvRequestPayload):
             return self.request_payload
         return None
 
     @property
-    def spatial_convolution_payload(self) -> SpatialConvolutionRequestPayload | None:
-        if isinstance(self.request_payload, SpatialConvolutionRequestPayload):
+    def conv2d_payload(self) -> Conv2dRequestPayload | None:
+        if isinstance(self.request_payload, Conv2dRequestPayload):
             return self.request_payload
         return None
 
     @property
     def vector_length(self) -> int:
-        payload = self.fixed_matrix_vector_multiplication_payload
+        payload = self.gemv_payload
         return payload.vector_length if payload is not None else 0
 
     @property
     def vector_data(self) -> bytes:
-        payload = self.fixed_matrix_vector_multiplication_payload
+        payload = self.gemv_payload
         return payload.vector_data if payload is not None else b""
 
     @property
     def tensor_h(self) -> int:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.tensor_h if payload is not None else 0
 
     @property
     def tensor_w(self) -> int:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.tensor_w if payload is not None else 0
 
     @property
     def channels_in(self) -> int:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.channels_in if payload is not None else 0
 
     @property
     def channels_out(self) -> int:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.channels_out if payload is not None else 0
 
     @property
     def kernel_size(self) -> int:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.kernel_size if payload is not None else 0
 
     @property
     def padding(self) -> int:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.padding if payload is not None else 0
 
     @property
     def stride(self) -> int:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.stride if payload is not None else 1
 
 
@@ -353,6 +368,7 @@ class ClientResponse:
 
     request_id: str
     method: str
+    size: str
     object_id: str
     stream_id: str
     timestamp_ms: int
@@ -362,7 +378,9 @@ class ClientResponse:
     client_count: int
     client_id: str
     iteration_count: int
-    response_payload: FixedMatrixVectorResponsePayload | SpatialConvolutionResponsePayload | None = None
+    task_id: str = ""
+    elapsed_ms: int = 0
+    response_payload: GemvResponsePayload | Conv2dResponsePayload | None = None
     result_artifact: ArtifactDescriptor | None = None
     output_length: InitVar[int] = 0
     output_vector: InitVar[bytes] = b""
@@ -373,61 +391,61 @@ class ClientResponse:
         output_vector = _initvar_or_default(output_vector, b"")
         result_artifact_id = _initvar_or_default(result_artifact_id, "")
         if self.response_payload is None:
-            if self.method == METHOD_SPATIAL_CONVOLUTION or result_artifact_id:
-                self.response_payload = SpatialConvolutionResponsePayload(
+            if self.method == METHOD_CONV2D or result_artifact_id:
+                self.response_payload = Conv2dResponsePayload(
                     output_length=output_length,
                     output_vector=output_vector,
                     result_artifact_id=result_artifact_id,
                 )
             else:
-                self.response_payload = FixedMatrixVectorResponsePayload(
+                self.response_payload = GemvResponsePayload(
                     output_length=output_length,
                     output_vector=output_vector,
                 )
-        elif self.method == METHOD_FIXED_MATRIX_VECTOR_MULTIPLICATION and not isinstance(
+        elif self.method == METHOD_GEMV and not isinstance(
             self.response_payload,
-            FixedMatrixVectorResponsePayload,
+            GemvResponsePayload,
         ):
-            raise ValueError("fixed_matrix_vector_multiplication responses require a matching payload")
-        elif self.method == METHOD_SPATIAL_CONVOLUTION and not isinstance(
+            raise ValueError("gemv responses require a matching payload")
+        elif self.method == METHOD_CONV2D and not isinstance(
             self.response_payload,
-            SpatialConvolutionResponsePayload,
+            Conv2dResponsePayload,
         ):
-            raise ValueError("spatial_convolution responses require a matching payload")
+            raise ValueError("conv2d responses require a matching payload")
 
     @property
-    def fixed_matrix_vector_multiplication_payload(self) -> FixedMatrixVectorResponsePayload | None:
-        if isinstance(self.response_payload, FixedMatrixVectorResponsePayload):
+    def gemv_payload(self) -> GemvResponsePayload | None:
+        if isinstance(self.response_payload, GemvResponsePayload):
             return self.response_payload
         return None
 
     @property
-    def spatial_convolution_payload(self) -> SpatialConvolutionResponsePayload | None:
-        if isinstance(self.response_payload, SpatialConvolutionResponsePayload):
+    def conv2d_payload(self) -> Conv2dResponsePayload | None:
+        if isinstance(self.response_payload, Conv2dResponsePayload):
             return self.response_payload
         return None
 
     @property
     def output_length(self) -> int:
-        if self.fixed_matrix_vector_multiplication_payload is not None:
-            return self.fixed_matrix_vector_multiplication_payload.output_length
-        if self.spatial_convolution_payload is not None:
-            return self.spatial_convolution_payload.output_length
+        if self.gemv_payload is not None:
+            return self.gemv_payload.output_length
+        if self.conv2d_payload is not None:
+            return self.conv2d_payload.output_length
         return 0
 
     @property
     def output_vector(self) -> bytes:
-        if self.fixed_matrix_vector_multiplication_payload is not None:
-            return self.fixed_matrix_vector_multiplication_payload.output_vector
-        if self.spatial_convolution_payload is not None:
-            return self.spatial_convolution_payload.output_vector
+        if self.gemv_payload is not None:
+            return self.gemv_payload.output_vector
+        if self.conv2d_payload is not None:
+            return self.conv2d_payload.output_vector
         return b""
 
     @property
     def result_artifact_id(self) -> str:
         if self.result_artifact is not None:
             return self.result_artifact.artifact_id
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.result_artifact_id if payload is not None else ""
 
 
@@ -462,6 +480,7 @@ class RuntimeEnvelope:
     client_join: ClientJoin | None = None
     client_info_request: ClientInfoRequest | None = None
     client_info_reply: ClientInfoReply | None = None
+    client_request_ok: ClientRequestOk | None = None
     client_request: ClientRequest | None = None
     client_response: ClientResponse | None = None
     task_assign: "TaskAssign" | None = None
@@ -480,11 +499,12 @@ class TaskAssign:
     node_id: str
     task_id: str
     method: str
+    size: str
     object_id: str
     stream_id: str
     timestamp_ms: int
     iteration_count: int
-    task_payload: FixedMatrixVectorTaskPayload | SpatialConvolutionTaskPayload | None = None
+    task_payload: GemvTaskPayload | Conv2dTaskPayload | None = None
     row_start: InitVar[int] = 0
     row_end: InitVar[int] = 0
     vector_length: InitVar[int] = 0
@@ -532,7 +552,7 @@ class TaskAssign:
         stride = _initvar_or_default(stride, 1)
         weight_data = _initvar_or_default(weight_data, b"")
         if self.task_payload is None:
-            if self.method == METHOD_SPATIAL_CONVOLUTION or any(
+            if self.method == METHOD_CONV2D or any(
                 value
                 for value in (
                     start_oc,
@@ -546,7 +566,7 @@ class TaskAssign:
                     len(weight_data),
                 )
             ):
-                self.task_payload = SpatialConvolutionTaskPayload(
+                self.task_payload = Conv2dTaskPayload(
                     start_oc=start_oc,
                     end_oc=end_oc,
                     tensor_h=tensor_h,
@@ -559,103 +579,103 @@ class TaskAssign:
                     weight_data=weight_data,
                 )
             else:
-                self.task_payload = FixedMatrixVectorTaskPayload(
+                self.task_payload = GemvTaskPayload(
                     row_start=row_start,
                     row_end=row_end,
                     vector_length=vector_length,
                     vector_data=vector_data,
                 )
-        elif self.method == METHOD_FIXED_MATRIX_VECTOR_MULTIPLICATION and not isinstance(
+        elif self.method == METHOD_GEMV and not isinstance(
             self.task_payload,
-            FixedMatrixVectorTaskPayload,
+            GemvTaskPayload,
         ):
-            raise ValueError("fixed_matrix_vector_multiplication tasks require a matching payload")
-        elif self.method == METHOD_SPATIAL_CONVOLUTION and not isinstance(
+            raise ValueError("gemv tasks require a matching payload")
+        elif self.method == METHOD_CONV2D and not isinstance(
             self.task_payload,
-            SpatialConvolutionTaskPayload,
+            Conv2dTaskPayload,
         ):
-            raise ValueError("spatial_convolution tasks require a matching payload")
+            raise ValueError("conv2d tasks require a matching payload")
 
     @property
-    def fixed_matrix_vector_multiplication_payload(self) -> FixedMatrixVectorTaskPayload | None:
-        if isinstance(self.task_payload, FixedMatrixVectorTaskPayload):
+    def gemv_payload(self) -> GemvTaskPayload | None:
+        if isinstance(self.task_payload, GemvTaskPayload):
             return self.task_payload
         return None
 
     @property
-    def spatial_convolution_payload(self) -> SpatialConvolutionTaskPayload | None:
-        if isinstance(self.task_payload, SpatialConvolutionTaskPayload):
+    def conv2d_payload(self) -> Conv2dTaskPayload | None:
+        if isinstance(self.task_payload, Conv2dTaskPayload):
             return self.task_payload
         return None
 
     @property
     def row_start(self) -> int:
-        payload = self.fixed_matrix_vector_multiplication_payload
+        payload = self.gemv_payload
         return payload.row_start if payload is not None else 0
 
     @property
     def row_end(self) -> int:
-        payload = self.fixed_matrix_vector_multiplication_payload
+        payload = self.gemv_payload
         return payload.row_end if payload is not None else 0
 
     @property
     def vector_length(self) -> int:
-        payload = self.fixed_matrix_vector_multiplication_payload
+        payload = self.gemv_payload
         return payload.vector_length if payload is not None else 0
 
     @property
     def vector_data(self) -> bytes:
-        payload = self.fixed_matrix_vector_multiplication_payload
+        payload = self.gemv_payload
         return payload.vector_data if payload is not None else b""
 
     @property
     def start_oc(self) -> int:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.start_oc if payload is not None else 0
 
     @property
     def end_oc(self) -> int:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.end_oc if payload is not None else 0
 
     @property
     def tensor_h(self) -> int:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.tensor_h if payload is not None else 0
 
     @property
     def tensor_w(self) -> int:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.tensor_w if payload is not None else 0
 
     @property
     def channels_in(self) -> int:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.channels_in if payload is not None else 0
 
     @property
     def channels_out(self) -> int:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.channels_out if payload is not None else 0
 
     @property
     def kernel_size(self) -> int:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.kernel_size if payload is not None else 0
 
     @property
     def padding(self) -> int:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.padding if payload is not None else 0
 
     @property
     def stride(self) -> int:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.stride if payload is not None else 1
 
     @property
     def weight_data(self) -> bytes:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.weight_data if payload is not None else b""
 
 
@@ -692,7 +712,7 @@ class TaskResult:
     timestamp_ms: int
     status_code: int
     iteration_count: int
-    result_payload: FixedMatrixVectorResultPayload | SpatialConvolutionResultPayload | None = None
+    result_payload: GemvResultPayload | Conv2dResultPayload | None = None
     result_artifact: ArtifactDescriptor | None = None
     row_start: InitVar[int] = 0
     row_end: InitVar[int] = 0
@@ -727,7 +747,7 @@ class TaskResult:
         result_artifact_id = _initvar_or_default(result_artifact_id, "")
         if self.result_payload is None:
             if any(value for value in (start_oc, end_oc, output_h, output_w)) or result_artifact_id:
-                self.result_payload = SpatialConvolutionResultPayload(
+                self.result_payload = Conv2dResultPayload(
                     start_oc=start_oc,
                     end_oc=end_oc,
                     output_h=output_h,
@@ -737,7 +757,7 @@ class TaskResult:
                     result_artifact_id=result_artifact_id,
                 )
             else:
-                self.result_payload = FixedMatrixVectorResultPayload(
+                self.result_payload = GemvResultPayload(
                     row_start=row_start,
                     row_end=row_end,
                     output_length=output_length,
@@ -745,68 +765,68 @@ class TaskResult:
                 )
 
     @property
-    def fixed_matrix_vector_multiplication_payload(self) -> FixedMatrixVectorResultPayload | None:
-        if isinstance(self.result_payload, FixedMatrixVectorResultPayload):
+    def gemv_payload(self) -> GemvResultPayload | None:
+        if isinstance(self.result_payload, GemvResultPayload):
             return self.result_payload
         return None
 
     @property
-    def spatial_convolution_payload(self) -> SpatialConvolutionResultPayload | None:
-        if isinstance(self.result_payload, SpatialConvolutionResultPayload):
+    def conv2d_payload(self) -> Conv2dResultPayload | None:
+        if isinstance(self.result_payload, Conv2dResultPayload):
             return self.result_payload
         return None
 
     @property
     def row_start(self) -> int:
-        payload = self.fixed_matrix_vector_multiplication_payload
+        payload = self.gemv_payload
         return payload.row_start if payload is not None else 0
 
     @property
     def row_end(self) -> int:
-        payload = self.fixed_matrix_vector_multiplication_payload
+        payload = self.gemv_payload
         return payload.row_end if payload is not None else 0
 
     @property
     def output_length(self) -> int:
-        if self.fixed_matrix_vector_multiplication_payload is not None:
-            return self.fixed_matrix_vector_multiplication_payload.output_length
-        if self.spatial_convolution_payload is not None:
-            return self.spatial_convolution_payload.output_length
+        if self.gemv_payload is not None:
+            return self.gemv_payload.output_length
+        if self.conv2d_payload is not None:
+            return self.conv2d_payload.output_length
         return 0
 
     @property
     def output_vector(self) -> bytes:
-        if self.fixed_matrix_vector_multiplication_payload is not None:
-            return self.fixed_matrix_vector_multiplication_payload.output_vector
-        if self.spatial_convolution_payload is not None:
-            return self.spatial_convolution_payload.output_vector
+        if self.gemv_payload is not None:
+            return self.gemv_payload.output_vector
+        if self.conv2d_payload is not None:
+            return self.conv2d_payload.output_vector
         return b""
 
     @property
     def start_oc(self) -> int:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.start_oc if payload is not None else 0
 
     @property
     def end_oc(self) -> int:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.end_oc if payload is not None else 0
 
     @property
     def output_h(self) -> int:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.output_h if payload is not None else 0
 
     @property
     def output_w(self) -> int:
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.output_w if payload is not None else 0
 
     @property
     def result_artifact_id(self) -> str:
         if self.result_artifact is not None:
             return self.result_artifact.artifact_id
-        payload = self.spatial_convolution_payload
+        payload = self.conv2d_payload
         return payload.result_artifact_id if payload is not None else ""
 
 
@@ -966,15 +986,15 @@ def build_client_info_reply(
     request_timestamp_ms: int,
     timeout_ms: int,
     has_active_tasks: bool,
-    active_request_ids: list[str] | tuple[str, ...] | None = None,
+    active_task_ids: list[str] | tuple[str, ...] | None = None,
     reply_timestamp_ms: int | None = None,
 ) -> RuntimeEnvelope:
     """Create one main-node reply to a client-info poll."""
 
     if reply_timestamp_ms is None:
         reply_timestamp_ms = int(time.time() * 1000)
-    if active_request_ids is None:
-        active_request_ids = ()
+    if active_task_ids is None:
+        active_task_ids = ()
     return RuntimeEnvelope(
         kind=MessageKind.CLIENT_INFO_REPLY,
         client_info_reply=ClientInfoReply(
@@ -983,7 +1003,34 @@ def build_client_info_reply(
             reply_timestamp_ms=reply_timestamp_ms,
             timeout_ms=timeout_ms,
             has_active_tasks=has_active_tasks,
-            active_request_ids=tuple(active_request_ids),
+            active_task_ids=tuple(active_task_ids),
+        ),
+    )
+
+
+@trace_function
+def build_client_request_ok(
+    *,
+    client_id: str,
+    task_id: str,
+    method: str,
+    size: str = "",
+    object_id: str,
+    accepted_timestamp_ms: int | None = None,
+) -> RuntimeEnvelope:
+    """Create one main-node acknowledgement carrying the assigned task id."""
+
+    if accepted_timestamp_ms is None:
+        accepted_timestamp_ms = int(time.time() * 1000)
+    return RuntimeEnvelope(
+        kind=MessageKind.CLIENT_REQUEST_OK,
+        client_request_ok=ClientRequestOk(
+            client_id=client_id,
+            task_id=task_id,
+            method=method,
+            size=size,
+            object_id=object_id,
+            accepted_timestamp_ms=accepted_timestamp_ms,
         ),
     )
 
@@ -995,6 +1042,7 @@ def build_client_request(
     method: str,
     vector_data: bytes,
     *,
+    size: str = "",
     object_id: str = "",
     stream_id: str = "",
     timestamp_ms: int | None = None,
@@ -1007,7 +1055,7 @@ def build_client_request(
     kernel_size: int = 0,
     padding: int = 0,
     stride: int = 1,
-    request_payload: FixedMatrixVectorRequestPayload | SpatialConvolutionRequestPayload | None = None,
+    request_payload: GemvRequestPayload | Conv2dRequestPayload | None = None,
 ) -> RuntimeEnvelope:
     """Create a client request message."""
 
@@ -1024,6 +1072,7 @@ def build_client_request(
             request_id=request_id,
             client_name=client_name,
             method=method,
+            size=size,
             object_id=object_id,
             stream_id=stream_id,
             timestamp_ms=timestamp_ms,
@@ -1048,6 +1097,7 @@ def build_client_response(
     status_code: int,
     *,
     method: str = "",
+    size: str = "",
     object_id: str = "",
     stream_id: str = "",
     error_message: str = "",
@@ -1058,9 +1108,11 @@ def build_client_response(
     client_count: int = 0,
     client_id: str = "",
     iteration_count: int = 1,
+    task_id: str = "",
+    elapsed_ms: int = 0,
     result_artifact_id: str = "",
     result_artifact: ArtifactDescriptor | None = None,
-    response_payload: FixedMatrixVectorResponsePayload | SpatialConvolutionResponsePayload | None = None,
+    response_payload: GemvResponsePayload | Conv2dResponsePayload | None = None,
 ) -> RuntimeEnvelope:
     """Create a main-node response to a client join or request."""
 
@@ -1076,6 +1128,7 @@ def build_client_response(
         client_response=ClientResponse(
             request_id=request_id,
             method=method,
+            size=size,
             object_id=object_id,
             stream_id=stream_id,
             timestamp_ms=timestamp_ms,
@@ -1085,6 +1138,8 @@ def build_client_response(
             client_count=client_count,
             client_id=client_id,
             iteration_count=iteration_count,
+            task_id=task_id,
+            elapsed_ms=elapsed_ms,
             response_payload=response_payload,
             result_artifact=result_artifact,
             result_artifact_id=result_artifact_id,
@@ -1104,6 +1159,7 @@ def build_task_assign(
     row_end: int = 0,
     vector_data: bytes = b"",
     *,
+    size: str = "",
     object_id: str = "",
     stream_id: str = "",
     timestamp_ms: int | None = None,
@@ -1119,7 +1175,7 @@ def build_task_assign(
     padding: int = 0,
     stride: int = 1,
     weight_data: bytes = b"",
-    task_payload: FixedMatrixVectorTaskPayload | SpatialConvolutionTaskPayload | None = None,
+    task_payload: GemvTaskPayload | Conv2dTaskPayload | None = None,
 ) -> RuntimeEnvelope:
     """Create one task assignment message for a worker."""
 
@@ -1137,6 +1193,7 @@ def build_task_assign(
             node_id=node_id,
             task_id=task_id,
             method=method,
+            size=size,
             object_id=object_id,
             stream_id=stream_id,
             timestamp_ms=timestamp_ms,
@@ -1231,7 +1288,7 @@ def build_task_result(
     output_w: int = 0,
     result_artifact_id: str = "",
     result_artifact: ArtifactDescriptor | None = None,
-    result_payload: FixedMatrixVectorResultPayload | SpatialConvolutionResultPayload | None = None,
+    result_payload: GemvResultPayload | Conv2dResultPayload | None = None,
 ) -> RuntimeEnvelope:
     """Create a task-result message from a worker."""
 
@@ -1285,6 +1342,8 @@ def describe_message_kind(kind: MessageKind) -> str:
         return RUNTIME_MSG_CLIENT_INFO_REPLY
     if kind == MessageKind.CLIENT_REQUEST:
         return RUNTIME_MSG_CLIENT_REQUEST
+    if kind == MessageKind.CLIENT_REQUEST_OK:
+        return RUNTIME_MSG_CLIENT_REQUEST_OK
     if kind == MessageKind.CLIENT_RESPONSE:
         return RUNTIME_MSG_CLIENT_RESPONSE
     if kind == MessageKind.TASK_ASSIGN:

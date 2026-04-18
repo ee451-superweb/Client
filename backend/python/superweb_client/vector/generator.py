@@ -27,14 +27,14 @@ def generate_request_vector_values(
     return unpack_float32_bytes(generate_request_vector_bytes(spec, seed=seed))
 
 
-def generate_default_request_vector_bytes(*, seed: int = DEFAULT_VECTOR_SEED) -> bytes:
-    """Generate the default 32K request vector as bytes."""
+def generate_default_request_vector_bytes(*, seed: int = DEFAULT_VECTOR_SEED, size: str | None = None) -> bytes:
+    """Generate the default named request vector as bytes."""
 
-    return generate_request_vector_bytes(build_request_vector_spec(), seed=seed)
+    return generate_request_vector_bytes(build_request_vector_spec(size=size), seed=seed)
 
 
-def generate_default_request_vector_values(*, seed: int = DEFAULT_VECTOR_SEED) -> list[float]:
-    """Generate the default 32K request vector as Python floats."""
+def generate_default_request_vector_values(*, seed: int = DEFAULT_VECTOR_SEED, size: str | None = None) -> list[float]:
+    """Generate the default named request vector as Python floats."""
 
-    return generate_request_vector_values(build_request_vector_spec(), seed=seed)
+    return generate_request_vector_values(build_request_vector_spec(size=size), seed=seed)
 

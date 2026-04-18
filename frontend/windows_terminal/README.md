@@ -17,11 +17,12 @@ That launcher:
 - bootstraps the shared Python backend import path through `Client/client_bootstrap.py`
 - removes those temporary rules when the session exits
 - sends the default 32K vector when you choose option `1`
-- sends `spatial_convolution/test` when you choose option `2`
-- sends `spatial_convolution/runtime` when you choose option `3`
+- prompts for `small`, `mid`, or `large` before sending `conv2d`
 - accepts `--iteration-count` so you can ask the cluster to repeat one request
   multiple times before returning
 - automatically saves returned vectors or matrices under `Client/download/`
+- prints `cluster_artifact_id=...` only as the cluster-side storage handle, and
+  shows the real local file path separately as `downloaded_to=...`
 - starts client-info liveness polling only while a request is still active, so
   the terminal session can detect a dead main node without polling forever at idle
 

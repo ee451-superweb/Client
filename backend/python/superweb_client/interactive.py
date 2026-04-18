@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import argparse
-import time
-from pathlib import Path
+import itertools
 
 from .constants import (
     DEFAULT_BUFFER_SIZE,
@@ -17,13 +16,21 @@ from .constants import (
     DEFAULT_MULTICAST_TTL,
     DEFAULT_TCP_CONNECT_TIMEOUT,
     DEFAULT_TCP_PORT,
-    METHOD_FIXED_MATRIX_VECTOR_MULTIPLICATION,
+    METHOD_GEMV,
     METHOD_FREE_CONTENT,
-    METHOD_SPATIAL_CONVOLUTION,
+    METHOD_CONV2D,
+    WORKLOAD_SIZE_LARGE,
 )
 from .session import RequestResult, SuperWebClientSession, connect_session, resolve_main_node_endpoint
-from .vector import DEFAULT_VECTOR_LENGTH, DEFAULT_VECTOR_SEED, generate_default_request_vector_values
+from .vector import (
+    DEFAULT_VECTOR_SEED,
+    generate_default_request_vector_values,
+    normalize_request_size,
+    vector_length_for_size,
+)
 from .wire.discovery import normalize_manual_address
+
+_LOCAL_REQUEST_COUNTER = itertools.count(1)
 
 
 def build_terminal_parser(description: str) -> argparse.ArgumentParser:
@@ -47,7 +54,11 @@ def build_terminal_parser(description: str) -> argparse.ArgumentParser:
         default=1,
         help="How many times the cluster should execute the same request math before responding.",
     )
-    parser.add_argument("--object-id", default="", help="Optional default object id for structured requests.")
+    parser.add_argument(
+        "--object-id",
+        default="",
+        help="Optional default object id for structured requests. The conv2d terminal flow asks separately for a local download name.",
+    )
     parser.add_argument("--stream-id", default="", help="Optional default stream id for structured requests.")
     parser.add_argument("--multicast-group", default=DEFAULT_MULTICAST_GROUP, help="mDNS multicast group.")
     parser.add_argument("--udp-port", type=int, default=DEFAULT_DISCOVERY_PORT, help="mDNS UDP port.")
@@ -60,12 +71,21 @@ def build_terminal_parser(description: str) -> argparse.ArgumentParser:
 
 
 def _request_id_from_clock(prefix: str = "client") -> str:
-    return f"{prefix}-{int(time.time() * 1000)}"
+    normalized_prefix = (prefix.strip().lower() or "req").split("-", 1)[0][:4] or "req"
+    return f"{normalized_prefix}-{next(_LOCAL_REQUEST_COUNTER):x}"
 
 
-def _auto_spatial_object_id(workload: str) -> str:
-    normalized_workload = workload.strip().lower() or "test"
-    return f"spatial_convolution/{_request_id_from_clock('spatial-object')}/{normalized_workload}"
+def _auto_conv2d_download_name(size: str) -> str:
+    normalized_size = normalize_request_size(size, default=WORKLOAD_SIZE_LARGE)
+    return f"{_request_id_from_clock('conv2d')}-{normalized_size}"
+
+
+def _prompt_size(prompt: str, *, default: str = WORKLOAD_SIZE_LARGE) -> str:
+    raw = input(prompt).strip()
+    normalized = normalize_request_size(raw, default=default)
+    if normalized not in {"small", "mid", "large"}:
+        raise ValueError("size must be small, mid, or large")
+    return normalized
 
 
 def _preview(values: list[float], count: int) -> str:
@@ -88,16 +108,32 @@ def _decode_text_preview(raw: bytes, limit: int = 240) -> str | None:
 def _print_response(result: RequestResult, preview_count: int) -> None:
     response = result.response
     print(
-        f"CLIENT_RESPONSE request_id={response.request_id} method={response.method or '<empty>'} "
+        f"CLIENT_RESPONSE task_id={response.task_id or response.request_id or '<empty>'} "
+        f"method={response.method or '<empty>'} "
+        f"size={response.size or '<empty>'} "
         f"status_code={response.status_code} client_id={response.client_id or '<empty>'} "
         f"iteration_count={response.iteration_count} worker_count={response.worker_count} "
-        f"client_count={response.client_count}",
+        f"client_count={response.client_count} elapsed_ms={response.elapsed_ms}",
+        flush=True,
+    )
+    print(
+        f"client_elapsed_ms={result.client_elapsed_ms} "
+        f"request_accept_latency_ms={result.request_accept_latency_ms} "
+        f"transmission_overhead_ms={result.transmission_overhead_ms}",
         flush=True,
     )
     if response.error_message:
         print(f"error_message={response.error_message}", flush=True)
+    if response.result_artifact is not None:
+        print(
+            f"cluster_artifact_id={response.result_artifact.artifact_id} "
+            f"artifact_bytes={response.result_artifact.size_bytes}",
+            flush=True,
+        )
     if result.saved_output_path is not None:
-        print(f"output_saved={result.saved_output_path}", flush=True)
+        print(f"downloaded_to={result.saved_output_path}", flush=True)
+    if result.artifact_downloaded:
+        return
     if result.output_values:
         print(f"output_preview={_preview(result.output_values, preview_count)}", flush=True)
         return
@@ -110,22 +146,29 @@ def _print_response(result: RequestResult, preview_count: int) -> None:
         print(f"output_bytes={len(raw_output)}", flush=True)
 
 
-def _send_spatial_request(session: SuperWebClientSession, args: argparse.Namespace, workload: str) -> None:
-    object_id = _prompt_optional(f"object id [press Enter for auto id ending in /{workload}]: ")
-    resolved_object_id = object_id or _auto_spatial_object_id(workload)
+def _send_conv2d_request(session: SuperWebClientSession, args: argparse.Namespace) -> None:
+    size = _prompt_size("size [small/mid/large, default large]: ")
+    download_name = _prompt_optional(
+        "download name [used as your local download name; press Enter for an auto-assigned name]: "
+    )
+    resolved_download_name = download_name or _auto_conv2d_download_name(size)
     print(
-        f"sending {METHOD_SPATIAL_CONVOLUTION} "
-        f"workload={workload} object_id={resolved_object_id} "
+        f"sending {METHOD_CONV2D} "
+        f"size={size} download_name={resolved_download_name} "
         f"iteration_count={args.iteration_count}",
         flush=True,
     )
-    result = session.request_spatial_convolution(
+    result = session.request_conv2d(
         client_name=args.client_name,
-        request_id=_request_id_from_clock(f"spatial-{workload}"),
-        workload=workload,
-        object_id=resolved_object_id,
+        request_id=_request_id_from_clock(f"conv2d-{size}"),
+        size=size,
+        local_download_name=resolved_download_name,
         iteration_count=args.iteration_count,
         stream_id=args.stream_id,
+        on_task_accepted=lambda task_id: print(
+            f"CLIENT_REQUEST_OK task_id={task_id} method={METHOD_CONV2D} size={size} download_name={resolved_download_name}",
+            flush=True,
+        ),
     )
     _print_response(result, args.preview_count)
 
@@ -171,42 +214,51 @@ def _connect_and_join(args: argparse.Namespace) -> SuperWebClientSession:
     return session
 
 
-def _send_fixed_request(session: SuperWebClientSession, args: argparse.Namespace) -> None:
-    vector_values = generate_default_request_vector_values(seed=args.vector_seed)
+def _send_gemv_request(session: SuperWebClientSession, args: argparse.Namespace) -> None:
+    size = _prompt_size("size [small/mid/large, default large]: ")
+    vector_values = generate_default_request_vector_values(seed=args.vector_seed, size=size)
+    vector_length = vector_length_for_size(size)
     print(
-        f"sending {METHOD_FIXED_MATRIX_VECTOR_MULTIPLICATION} "
-        f"with vector_length={DEFAULT_VECTOR_LENGTH} seed=0x{args.vector_seed:016X} "
+        f"sending {METHOD_GEMV} "
+        f"size={size} vector_length={vector_length} seed=0x{args.vector_seed:016X} "
         f"iteration_count={args.iteration_count}",
         flush=True,
     )
-    result = session.request_fixed_matrix_vector(
+    result = session.request_gemv(
         client_name=args.client_name,
         request_id=_request_id_from_clock("fixed"),
         vector_values=vector_values,
+        size=size,
         iteration_count=args.iteration_count,
         object_id=args.object_id,
         stream_id=args.stream_id,
+        on_task_accepted=lambda task_id: print(
+            f"CLIENT_REQUEST_OK task_id={task_id} method={METHOD_GEMV} size={size} object_id={args.object_id or '<empty>'}",
+            flush=True,
+        ),
     )
     _print_response(result, args.preview_count)
 
 
 def _send_free_content(session: SuperWebClientSession, args: argparse.Namespace) -> None:
-    method = _prompt_optional(f"method [default {METHOD_FREE_CONTENT}]: ") or METHOD_FREE_CONTENT
-    content = input("free content: ")
+    method = METHOD_FREE_CONTENT
+    content = input("free content [press Enter to cancel]: ")
     if not content:
         print("nothing sent", flush=True)
         return
-    object_id = _prompt_optional("object id [optional]: ")
-    stream_id = _prompt_optional("stream id [optional]: ")
     print(f"sending {method} with {len(content.encode('utf-8'))} UTF-8 bytes", flush=True)
     result = session.request_free_content(
         client_name=args.client_name,
         request_id=_request_id_from_clock("text"),
         content=content,
         iteration_count=args.iteration_count,
-        object_id=object_id,
-        stream_id=stream_id,
+        object_id=args.object_id,
+        stream_id=args.stream_id,
         method=method,
+        on_task_accepted=lambda task_id: print(
+            f"CLIENT_REQUEST_OK task_id={task_id} method={method} object_id={args.object_id or '<empty>'}",
+            flush=True,
+        ),
     )
     _print_response(result, args.preview_count)
 
@@ -221,26 +273,23 @@ def run_interactive_client(argv: list[str] | None, *, description: str) -> int:
         while True:
             print("", flush=True)
             print("superweb-client menu", flush=True)
-            print(f"1. Generate and send {METHOD_FIXED_MATRIX_VECTOR_MULTIPLICATION}", flush=True)
-            print(f"2. Send {METHOD_SPATIAL_CONVOLUTION} /test", flush=True)
-            print(f"3. Send {METHOD_SPATIAL_CONVOLUTION} /runtime", flush=True)
-            print("4. Send free content", flush=True)
-            print("5. Exit", flush=True)
+            print(f"1. Generate and send {METHOD_GEMV}", flush=True)
+            print(f"2. Send {METHOD_CONV2D}", flush=True)
+            print("3. Send free content", flush=True)
+            print("4. Exit", flush=True)
             choice = input("> ").strip()
 
             if choice == "1":
-                _send_fixed_request(session, args)
+                _send_gemv_request(session, args)
             elif choice == "2":
-                _send_spatial_request(session, args, "test")
+                _send_conv2d_request(session, args)
             elif choice == "3":
-                _send_spatial_request(session, args, "runtime")
-            elif choice == "4":
                 _send_free_content(session, args)
-            elif choice == "5":
+            elif choice == "4":
                 print("bye", flush=True)
                 return 0
             else:
-                print("please choose 1, 2, 3, 4, or 5", flush=True)
+                print("please choose 1, 2, 3, or 4", flush=True)
     except KeyboardInterrupt:
         print("\ninterrupted", flush=True)
         return 130
