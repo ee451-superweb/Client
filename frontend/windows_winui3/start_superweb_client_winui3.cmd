@@ -45,36 +45,42 @@ if errorlevel 1 (
 )
 
 set NATIVE_DLL=backend\windows_native\build\Release\superweb_client_backend.dll
+set "CMAKE_EXE=cmake"
+where cmake >nul 2>&1
+if errorlevel 1 (
+  if exist "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" (
+    set "CMAKE_EXE=C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+  ) else (
+    echo CMake was not found in PATH, and the Visual Studio CMake fallback path is unavailable.
+    echo Build backend\windows_native\ manually or install CMake, then try again.
+    pause
+    exit /b 1
+  )
+)
+
+echo Building native Windows backend DLL...
+"%CMAKE_EXE%" -S backend\windows_native -B backend\windows_native\build
+if errorlevel 1 (
+  echo.
+  echo Native backend configure step failed.
+  pause
+  exit /b 1
+)
+
+"%CMAKE_EXE%" --build backend\windows_native\build --config Release
+if errorlevel 1 (
+  echo.
+  echo Native backend build failed.
+  pause
+  exit /b 1
+)
+
 if not exist "%NATIVE_DLL%" (
-  set "CMAKE_EXE=cmake"
-  where cmake >nul 2>&1
-  if errorlevel 1 (
-    if exist "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" (
-      set "CMAKE_EXE=C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
-    ) else (
-      echo CMake was not found in PATH, and the Visual Studio CMake fallback path is unavailable.
-      echo Build backend\windows_native\ manually or install CMake, then try again.
-      pause
-      exit /b 1
-    )
-  )
-
-  echo Building native Windows backend DLL...
-  "%CMAKE_EXE%" -S backend\windows_native -B backend\windows_native\build
-  if errorlevel 1 (
-    echo.
-    echo Native backend configure step failed.
-    pause
-    exit /b 1
-  )
-
-  "%CMAKE_EXE%" --build backend\windows_native\build --config Release
-  if errorlevel 1 (
-    echo.
-    echo Native backend build failed.
-    pause
-    exit /b 1
-  )
+  echo.
+  echo Native backend DLL was not found at:
+  echo   %NATIVE_DLL%
+  pause
+  exit /b 1
 )
 
 echo Building SuperWebClient.WinUI3 ^(%CONFIGURATION%^)^...

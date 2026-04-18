@@ -53,10 +53,32 @@ typedef struct SwcRequestOptions {
     uint32_t iteration_count;
 } SwcRequestOptions;
 
+typedef struct SwcConv2dShape {
+    uint32_t tensor_h;
+    uint32_t tensor_w;
+    uint32_t channels_in;
+    uint32_t channels_out;
+    uint32_t kernel_size;
+    uint32_t padding;
+    uint32_t stride;
+} SwcConv2dShape;
+
 typedef struct SwcVectorBuffer {
     float* values;
     uint32_t length;
 } SwcVectorBuffer;
+
+typedef struct SwcArtifactDescriptor {
+    char artifact_id[128];
+    char content_type[64];
+    uint64_t size_bytes;
+    char checksum[128];
+    char producer_node_id[64];
+    char transfer_host[256];
+    uint32_t transfer_port;
+    uint32_t chunk_size;
+    uint8_t ready;
+} SwcArtifactDescriptor;
 
 /*
  * Zero-initialize this struct before first use, for example:
@@ -66,6 +88,7 @@ typedef struct SwcVectorBuffer {
 typedef struct SwcResponse {
     int32_t status_code;
     uint64_t timestamp_ms;
+    uint64_t elapsed_ms;
     uint32_t output_length;
     uint32_t worker_count;
     uint32_t client_count;
@@ -73,14 +96,29 @@ typedef struct SwcResponse {
     char client_id[64];
     char request_id[128];
     char method[128];
+    char size[32];
     char object_id[128];
     char stream_id[128];
+    char task_id[128];
     char error_message[512];
+    char output_text[2048];
+    SwcArtifactDescriptor result_artifact;
     SwcVectorBuffer output_vector;
 } SwcResponse;
 
+typedef void (SWC_CALL *SwcRequestAcceptedCallback)(
+    const char* request_id,
+    const char* task_id,
+    const char* method,
+    const char* size,
+    const char* object_id,
+    const char* client_id,
+    uint64_t accepted_timestamp_ms,
+    void* user_data);
+
 SWC_API int SWC_CALL swc_generate_default_vector(
     uint64_t seed,
+    uint32_t vector_length,
     SwcVectorBuffer* out_vector,
     char* error_message,
     uint32_t error_message_capacity);
@@ -110,9 +148,23 @@ SWC_API int SWC_CALL swc_join_client(
 SWC_API int SWC_CALL swc_request_gemv(
     SwcClientHandle handle,
     const SwcRequestOptions* options,
+    const char* size,
     const float* input_values,
     uint32_t value_count,
     SwcResponse* out_response,
+    SwcRequestAcceptedCallback on_request_accepted,
+    void* user_data,
+    char* error_message,
+    uint32_t error_message_capacity);
+
+SWC_API int SWC_CALL swc_request_conv2d(
+    SwcClientHandle handle,
+    const SwcRequestOptions* options,
+    const char* size,
+    const SwcConv2dShape* shape,
+    SwcResponse* out_response,
+    SwcRequestAcceptedCallback on_request_accepted,
+    void* user_data,
     char* error_message,
     uint32_t error_message_capacity);
 
@@ -122,6 +174,8 @@ SWC_API int SWC_CALL swc_request_free_content(
     const char* method,
     const char* content,
     SwcResponse* out_response,
+    SwcRequestAcceptedCallback on_request_accepted,
+    void* user_data,
     char* error_message,
     uint32_t error_message_capacity);
 
