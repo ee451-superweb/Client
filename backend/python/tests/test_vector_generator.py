@@ -14,7 +14,7 @@ from client_bootstrap import ensure_python_backend_on_syspath  # noqa: E402
 
 ensure_python_backend_on_syspath()
 
-from superweb_client.vector import (  # noqa: E402
+from superweb_client.dataset.gemv import (  # noqa: E402
     DEFAULT_VECTOR_LENGTH,
     DEFAULT_VECTOR_SEED,
     SMALL_VECTOR_LENGTH,

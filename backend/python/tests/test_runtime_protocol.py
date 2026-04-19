@@ -22,7 +22,7 @@ from superweb_client.constants import (  # noqa: E402
     SUPERWEB_CLIENT_NAME,
 )
 from superweb_client.wire.control_plane_message import ArtifactDescriptor  # noqa: E402
-from superweb_client.vector import build_request_vector_spec, generate_default_request_vector_bytes  # noqa: E402
+from superweb_client.dataset.gemv import build_request_vector_spec, generate_default_request_vector_bytes  # noqa: E402
 from superweb_client.wire.runtime import (  # noqa: E402
     MessageKind,
     GemvRequestPayload,

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Callable
 
 from .constants import (
+    CONV2D_DEFAULT_STATS_MAX_SAMPLES,
     DEFAULT_CLIENT_NAME,
     DEFAULT_ARTIFACT_TRANSFER_TIMEOUT,
     DEFAULT_CLIENT_INFO_FAILURE_LIMIT,
@@ -28,7 +29,7 @@ from .constants import (
 from .discovery import discover_main_node
 from .float32_codec import pack_float32_values, unpack_float32_bytes
 from .transport.large_data_transfer import fetch_artifact_to_file
-from .vector import normalize_request_size, vector_length_for_size
+from .dataset.gemv import normalize_request_size, vector_length_for_size
 from .wire.runtime import (
     ClientResponse,
     GemvRequestPayload,
@@ -70,6 +71,7 @@ _CONV2D_SMALL_PAYLOAD = Conv2dRequestPayload(
     kernel_size=3,
     padding=1,
     stride=1,
+    stats_max_samples=CONV2D_DEFAULT_STATS_MAX_SAMPLES,
 )
 _CONV2D_MID_PAYLOAD = Conv2dRequestPayload(
     tensor_h=1024,
@@ -79,6 +81,7 @@ _CONV2D_MID_PAYLOAD = Conv2dRequestPayload(
     kernel_size=3,
     padding=1,
     stride=1,
+    stats_max_samples=CONV2D_DEFAULT_STATS_MAX_SAMPLES,
 )
 _CONV2D_LARGE_PAYLOAD = Conv2dRequestPayload(
     tensor_h=2048,
@@ -88,6 +91,7 @@ _CONV2D_LARGE_PAYLOAD = Conv2dRequestPayload(
     kernel_size=3,
     padding=1,
     stride=1,
+    stats_max_samples=CONV2D_DEFAULT_STATS_MAX_SAMPLES,
 )
 
 

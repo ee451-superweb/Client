@@ -30,7 +30,7 @@ from superweb_client.constants import (  # noqa: E402
     STATUS_OK,
 )
 from superweb_client.session import connect_session, resolve_main_node_endpoint  # noqa: E402
-from superweb_client.vector import (  # noqa: E402
+from superweb_client.dataset.gemv import (  # noqa: E402
     DEFAULT_VECTOR_LENGTH,
     DEFAULT_VECTOR_SEED,
     generate_default_request_vector_values,

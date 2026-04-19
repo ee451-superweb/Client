@@ -58,4 +58,3 @@ def build_request_vector_spec(*, length: int | None = None, size: str | None = N
     if resolved_length <= 0:
         raise ValueError("length must be positive")
     return RequestVectorSpec(length=resolved_length)
-

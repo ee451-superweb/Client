@@ -1,10 +1,10 @@
-"""Deterministic 32K request-vector generation for clients."""
+"""Deterministic GEMV request-vector generation for clients."""
 
 from __future__ import annotations
 
-from ..float32_codec import unpack_float32_bytes
+from ...float32_codec import unpack_float32_bytes
+from ..splitmix import float32_chunk_from_counter
 from .spec import DEFAULT_VECTOR_SEED, RequestVectorSpec, build_request_vector_spec
-from .splitmix import float32_chunk_from_counter
 
 
 def generate_request_vector_bytes(
@@ -14,7 +14,7 @@ def generate_request_vector_bytes(
 ) -> bytes:
     """Generate one deterministic request vector as little-endian float32 bytes."""
 
-    return bytes(float32_chunk_from_counter(spec.length, 0, seed))
+    return float32_chunk_from_counter(spec.length, 0, seed)
 
 
 def generate_request_vector_values(
@@ -37,4 +37,3 @@ def generate_default_request_vector_values(*, seed: int = DEFAULT_VECTOR_SEED, s
     """Generate the default named request vector as Python floats."""
 
     return generate_request_vector_values(build_request_vector_spec(size=size), seed=seed)
-

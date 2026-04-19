@@ -22,7 +22,7 @@ from .constants import (
     WORKLOAD_SIZE_LARGE,
 )
 from .session import RequestResult, SuperWebClientSession, connect_session, resolve_main_node_endpoint
-from .vector import (
+from .dataset.gemv import (
     DEFAULT_VECTOR_SEED,
     generate_default_request_vector_values,
     normalize_request_size,
