@@ -48,8 +48,8 @@ set NATIVE_DLL=backend\windows_native\build\Release\superweb_client_backend.dll
 set "CMAKE_EXE=cmake"
 where cmake >nul 2>&1
 if errorlevel 1 (
-  if exist "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" (
-    set "CMAKE_EXE=C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+  if exist "%ProgramFiles(x86)%\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" (
+    set "CMAKE_EXE=%ProgramFiles(x86)%\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
   ) else (
     echo CMake was not found in PATH, and the Visual Studio CMake fallback path is unavailable.
     echo Build backend\windows_native\ manually or install CMake, then try again.

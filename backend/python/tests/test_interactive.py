@@ -174,7 +174,7 @@ class InteractiveClientTests(unittest.TestCase):
             request_accept_latency_ms=14,
             client_elapsed_ms=58,
             transmission_overhead_ms=16,
-            saved_output_path=Path("C:/tmp/result.bin"),
+            saved_output_path=Path("result.bin"),
             artifact_downloaded=True,
         )
 

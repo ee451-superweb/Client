@@ -76,7 +76,7 @@ This repo has two very different dependency profiles:
   - `python` 3.10 or newer
   - `python setup.py` from the `Client/` root to create `.venv` and install `numpy`, `protobuf`, and the related Python tooling
 - WinUI3 frontend development:
-  - `.NET SDK 9.0.115`, pinned by [global.json](C:/Users/dongm/ee451/Client/global.json)
+  - `.NET SDK 9.0.115`, pinned by [global.json](global.json)
   - Windows 10/11 x64
 - Native Windows backend development:
   - Visual Studio Build Tools with the MSVC C++ toolchain
@@ -85,8 +85,8 @@ This repo has two very different dependency profiles:
 ### Git tracking policy
 
 - generated binaries under `backend/windows_native/build/`, `frontend/windows_winui3/bin/`, and `frontend/windows_winui3/dist/` are intentionally ignored
-- source files such as [app.manifest](C:/Users/dongm/ee451/Client/frontend/windows_winui3/app.manifest) remain tracked
-- shared branding assets under [assets/branding](C:/Users/dongm/ee451/Client/assets/branding) are tracked
+- source files such as [app.manifest](frontend/windows_winui3/app.manifest) remain tracked
+- shared branding assets under [assets/branding](assets/branding) are tracked
 
 ## Current Request Model
 
@@ -148,7 +148,7 @@ python setup.py
 ```
 
 That creates `Client/.venv` and installs the Python packages listed in
-[requirements.txt](C:/Users/dongm/ee451/Client/requirements.txt).
+[requirements.txt](requirements.txt).
 
 ## Entrypoints
 
