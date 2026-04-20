@@ -213,6 +213,29 @@ def _describe_stats_payload(response: ClientResponse) -> str:
     )
 
 
+def _describe_response_timing(response: ClientResponse) -> str:
+    timing = response.timing
+    if timing is None:
+        return "<none>"
+    worker_summaries: list[str] = []
+    for worker in timing.workers:
+        suffix = ""
+        if worker.artifact_fetch_ms:
+            suffix += f"+fetch:{worker.artifact_fetch_ms}ms"
+        if worker.computation_ms:
+            suffix += f"+compute:{worker.computation_ms}ms"
+        if worker.peripheral_ms:
+            suffix += f"+peripheral:{worker.peripheral_ms}ms"
+        slice_label = worker.slice or "<slice?>"
+        node_label = worker.node_id or "<node?>"
+        worker_summaries.append(f"{node_label}|{slice_label}=wall:{worker.wall_ms}ms{suffix}")
+    workers_field = ",".join(worker_summaries) if worker_summaries else "<none>"
+    return (
+        f"dispatch={timing.dispatch_ms}ms task_window={timing.task_window_ms}ms "
+        f"aggregate={timing.aggregate_ms}ms workers=[{workers_field}]"
+    )
+
+
 def _sanitize_output_component(value: str, fallback: str) -> str:
     sanitized = value.translate(_INVALID_OUTPUT_PATH_CHARS).strip(" .-_")
     return sanitized or fallback
@@ -788,8 +811,9 @@ class SuperWebClientSession:
         client_elapsed_ms = max(0, int(round((response_completed_at - task_accepted_at) * 1000)))
         transmission_overhead_ms = max(0, client_elapsed_ms - max(0, int(response.elapsed_ms or 0)))
         stats_descriptor = _describe_stats_payload(response)
+        timing_descriptor = _describe_response_timing(response)
         logger.info(
-            "CLIENT_RESPONSE task_id=%s status=%s method=%s size=%s elapsed_ms=%s client_elapsed_ms=%s transmission_overhead_ms=%s saved_output=%s artifact=%s checksum=%s stats=%s",
+            "CLIENT_RESPONSE task_id=%s status=%s method=%s size=%s elapsed_ms=%s client_elapsed_ms=%s transmission_overhead_ms=%s saved_output=%s artifact=%s checksum=%s stats=%s timing=%s",
             response.task_id or "<none>",
             response.status_code,
             response.method or "<none>",
@@ -801,6 +825,7 @@ class SuperWebClientSession:
             artifact_path if artifact_path is not None else "<none>",
             artifact_checksum or "<none>",
             stats_descriptor,
+            timing_descriptor,
         )
         return RequestResult(
             response=response,

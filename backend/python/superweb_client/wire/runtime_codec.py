@@ -308,6 +308,29 @@ def _from_pb_conv2d_result_payload(payload: runtime_pb2.Conv2dResultPayload):
     )
 
 
+def _from_pb_worker_timing(payload: runtime_pb2.WorkerTiming):
+    runtime = _runtime()
+    return runtime.WorkerTiming(
+        node_id=payload.node_id,
+        task_id=payload.task_id,
+        slice=payload.slice,
+        wall_ms=payload.wall_ms,
+        artifact_fetch_ms=payload.artifact_fetch_ms,
+        computation_ms=payload.computation_ms,
+        peripheral_ms=payload.peripheral_ms,
+    )
+
+
+def _from_pb_response_timing(payload: runtime_pb2.ResponseTiming):
+    runtime = _runtime()
+    return runtime.ResponseTiming(
+        dispatch_ms=payload.dispatch_ms,
+        task_window_ms=payload.task_window_ms,
+        aggregate_ms=payload.aggregate_ms,
+        workers=tuple(_from_pb_worker_timing(worker) for worker in payload.workers),
+    )
+
+
 def encode_envelope(message) -> bytes:
     """Serialize a runtime message with official protobuf codegen."""
 
@@ -634,6 +657,11 @@ def parse_envelope(payload: bytes):
             result_artifact=(
                 _from_pb_artifact_descriptor(envelope_pb.client_response.result_artifact)
                 if envelope_pb.client_response.HasField("result_artifact")
+                else None
+            ),
+            timing=(
+                _from_pb_response_timing(envelope_pb.client_response.timing)
+                if envelope_pb.client_response.HasField("timing")
                 else None
             ),
         )

@@ -147,6 +147,27 @@ def _print_response(result: RequestResult, preview_count: int) -> None:
     )
     if response.error_message:
         print(f"error_message={response.error_message}", flush=True)
+    timing = response.timing
+    if timing is not None:
+        print(
+            f"timing dispatch_ms={timing.dispatch_ms} task_window_ms={timing.task_window_ms} "
+            f"aggregate_ms={timing.aggregate_ms}",
+            flush=True,
+        )
+        for worker in timing.workers:
+            extras = []
+            if worker.artifact_fetch_ms:
+                extras.append(f"fetch_ms={worker.artifact_fetch_ms}")
+            if worker.computation_ms:
+                extras.append(f"compute_ms={worker.computation_ms}")
+            if worker.peripheral_ms:
+                extras.append(f"peripheral_ms={worker.peripheral_ms}")
+            suffix = (" " + " ".join(extras)) if extras else ""
+            print(
+                f"worker node={worker.node_id or '<?>'} slice={worker.slice or '<?>'} "
+                f"wall_ms={worker.wall_ms}{suffix}",
+                flush=True,
+            )
     if response.result_artifact is not None:
         print(
             f"cluster_artifact_id={response.result_artifact.artifact_id} "
