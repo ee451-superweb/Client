@@ -36,17 +36,17 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     private FirewallRuleScope? _firewallScope;
     private bool _reportedDisplayDiagnostics;
     private ConversationPreview? _activeConversation;
-    private string _connectionStatusText = "尚未连接主节点。点击左上 logo 可展开连接菜单。";
+    private string _connectionStatusText = "Not connected to a main node yet. Click the logo on the top-left to open the connection menu.";
     private string _activeConversationTitle = "GEMV";
     private string _activeConversationSubtitle = "32K fixed vector route";
     private string _activeConversationInitials = "GV";
     private Brush _activeConversationAvatarBackground = new SolidColorBrush(ColorHelper.FromArgb(255, 79, 124, 245));
     private Brush _activeConversationAvatarForeground = new SolidColorBrush(Colors.White);
-    private string _activeConversationDetailNote = "从通讯录里打开一个联系人，会自动创建对应方法的新对话。";
-    private string _clusterHealthText = "等待连接后展示 worker / client 状态，以及本次会话的 task 摘要。";
-    private string _footerStatusText = "未连接";
-    private string _composerHintText = "点击主按钮发送固定 32K 向量请求。";
-    private string _requestSummaryText = "GEMV 会话会发送 deterministic 32K vector；文本框仅在 free content 联系人下显示。";
+    private string _activeConversationDetailNote = "Open a contact from the address book to automatically start a new conversation for that method.";
+    private string _clusterHealthText = "Worker / client status and this session's task summary will appear after the client connects.";
+    private string _footerStatusText = "Disconnected";
+    private string _composerHintText = "Click the primary button to send a fixed 32K vector request.";
+    private string _requestSummaryText = "GEMV conversations send a deterministic 32K vector; the text box only appears under the free-content contact.";
     private string _primaryActionText = "Send 32K vector";
     private string _routeTitleText = "gemv";
     private string _routeDetailText = "size=large · object_id=(auto) · stream_id=(empty)";
@@ -87,13 +87,13 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         if (FirewallRuleScope.TryCreate(out var scope, out var firewallError))
         {
             _firewallScope = scope;
-            AddSystemMessage("本次会话已临时打开 Windows Firewall 的 mDNS 规则。");
+            AddSystemMessage("A temporary Windows Firewall rule for mDNS has been opened for this session.");
         }
         else if (!string.IsNullOrWhiteSpace(firewallError))
         {
             AddSystemMessage(
-                "未能为 mDNS discovery 打开临时 Windows Firewall 规则。\n"
-                + "如果 discovery 失败，请以管理员身份运行，或者在 logo 下拉里手动填写 host。\n"
+                "Failed to open a temporary Windows Firewall rule for mDNS discovery.\n"
+                + "If discovery fails, run the app as administrator, or set the host manually from the logo dropdown.\n"
                 + firewallError);
         }
     }
@@ -247,7 +247,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             Key = GemvMethod,
             Title = "GEMV",
             Subtitle = "deterministic vector route",
-            Description = "可在右侧选择 small / mid / large 三档矩阵，再发 deterministic 请求向量。",
+            Description = "Pick a small / mid / large matrix on the right pane, then send a deterministic request vector.",
             MethodKind = ContactMethodKind.Gemv,
             DefaultSize = "large",
             DefaultObjectId = string.Empty,
@@ -260,7 +260,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             Key = Conv2dMethod,
             Title = "Conv2d",
             Subtitle = "artifact-first runtime",
-            Description = "按 small / mid / large workload 发起 conv2d，请求结果通常会沉淀成 artifact。",
+            Description = "Launch conv2d by small / mid / large workload; results usually land as artifacts.",
             MethodKind = ContactMethodKind.Conv2d,
             DefaultSize = "small",
             DefaultObjectId = "conv2d/small",
@@ -273,7 +273,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             Key = FreeContentMethod,
             Title = "Free Content",
             Subtitle = "text route / system overview",
-            Description = "作为文本型入口保留。当前 main node 会返回系统概览，更适合控制面试探和可读性输出。",
+            Description = "Kept as a text entry point. The main node currently replies with a system overview, useful for control-plane probing and readable output.",
             MethodKind = ContactMethodKind.FreeContent,
             DefaultSize = string.Empty,
             DefaultObjectId = string.Empty,
@@ -336,12 +336,12 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             bubbleBackground: GetBrush("SystemBubbleBrush"),
             bubbleBorder: GetBrush("SystemBubbleBorderBrush"),
             foreground: GetBrush("PrimaryTextBrush"),
-            header: "系统",
+            header: "System",
             body: contact.MethodKind switch
             {
-                ContactMethodKind.Gemv => "这是 GEMV 联系人。\n右边栏可以切换 small / mid / large 矩阵规格，再由主按钮发起 deterministic vector 请求。",
-                ContactMethodKind.Conv2d => "这是 Conv2d 联系人。\n你可以在右边栏选择 workload size，并从这里开启新的 conv2d 对话。",
-                _ => "这是 Free Content 联系人。\n当前 cluster 会返回系统概览，适合作为控制面文本入口。",
+                ContactMethodKind.Gemv => "This is the GEMV contact.\nUse the right pane to switch between small / mid / large matrix sizes, then hit the primary button to send a deterministic vector request.",
+                ContactMethodKind.Conv2d => "This is the Conv2d contact.\nPick a workload size on the right pane and start a new conv2d conversation from here.",
+                _ => "This is the Free Content contact.\nThe cluster currently returns a system overview, handy as a text entry point for the control plane.",
             },
             meta: DateTime.Now.ToString("HH:mm"),
             avatarText: "SYS",
@@ -355,14 +355,14 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     {
         ActivateConversation(initialConversation);
         AddSystemMessage(
-            "WinUI 3 客户端现在按 Fluent Design 思路重排成三栏。\n"
-            + "左边是最近会话 + 通讯录，中间是聊天流，右边固定放 automation。");
+            "The WinUI 3 client is now laid out in three Fluent-Design panes.\n"
+            + "Left: recent conversations and contacts. Middle: chat stream. Right: pinned automation.");
         AddSystemMessage(
-            "connect to main node 已经收进左上 logo 下拉。\n"
-            + "通讯录里的 GEMV / Conv2d / Free Content 都会各自开启对应方法的新对话。");
+            "Connect to main node has moved into the top-left logo dropdown.\n"
+            + "GEMV / Conv2d / Free Content in the address book each open their own method-specific conversation.");
         AddSystemMessage(
-            "自动发送默认每 1 秒触发一次，并且跟随当前会话方法。\n"
-            + "iteration_count 表示集群侧重复执行次数，不是客户端重发次数。");
+            "Auto-send fires every 1 second by default and follows the active conversation's method.\n"
+            + "iteration_count means how many times the cluster repeats execution, not how many times the client re-sends.");
     }
 
     private void ActivateConversation(ConversationPreview conversation)
@@ -421,7 +421,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         switch (conversation.MethodKind)
         {
             case ContactMethodKind.Gemv:
-                ComposerHintText = "点击主按钮发送当前矩阵规格对应的 deterministic 向量请求。";
+                ComposerHintText = "Click the primary button to send a deterministic vector request for the current matrix size.";
                 RequestSummaryText = BuildGemvRequestSummary(conversation.Size);
                 PrimaryActionText = "Send GEMV request";
                 GemvSizeVisibility = Visibility.Visible;
@@ -432,7 +432,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
                 VectorSeedVisibility = Visibility.Visible;
                 break;
             case ContactMethodKind.Conv2d:
-                ComposerHintText = "Conv2d 会话会按右边栏 workload 规格发起请求。";
+                ComposerHintText = "Conv2d conversations send requests based on the workload size selected in the right pane.";
                 RequestSummaryText = BuildConv2dRequestSummary(conversation.Size);
                 PrimaryActionText = "Run conv2d";
                 GemvSizeVisibility = Visibility.Collapsed;
@@ -443,8 +443,8 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
                 VectorSeedVisibility = Visibility.Collapsed;
                 break;
             default:
-                ComposerHintText = "输入一段文本，作为 free_content 请求入口发到 main node。";
-                RequestSummaryText = "当前会话会把输入作为文本型请求入口；返回通常是可读的系统概览。";
+                ComposerHintText = "Enter some text to send to the main node as a free_content entry point.";
+                RequestSummaryText = "This conversation sends the input as a text-style request; the response is usually a readable system overview.";
                 PrimaryActionText = "Send free content";
                 GemvSizeVisibility = Visibility.Collapsed;
                 TextComposerVisibility = Visibility.Visible;
@@ -523,10 +523,10 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     {
         StopAutoSend(logMessage: false);
         _backend.Disconnect();
-        ConnectionStatusText = "尚未连接主节点。点击左上 logo 可展开连接菜单。";
-        FooterStatusText = "未连接";
-        ClusterHealthText = "等待连接后展示 worker / client 状态，以及本次会话的 task 摘要。";
-        AddSystemMessage("已断开与主节点的连接。");
+        ConnectionStatusText = "Not connected to a main node yet. Click the logo on the top-left to open the connection menu.";
+        FooterStatusText = "Disconnected";
+        ClusterHealthText = "Worker / client status and this session's task summary will appear after the client connects.";
+        AddSystemMessage("Disconnected from the main node.");
     }
 
     private async void PrimaryActionButton_Click(object sender, RoutedEventArgs e)
@@ -544,8 +544,8 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         _autoTimer.Interval = TimeSpan.FromSeconds(AutoSendCadenceSeconds);
         _autoTimer.Start();
         AddSystemMessage(
-            $"自动发送已启动。cadence={AutoSendCadenceSeconds:0.##}s，"
-            + $"method={RouteTitleText}，iteration_count={iterationCount}");
+            $"Auto-send started. cadence={AutoSendCadenceSeconds:0.##}s, "
+            + $"method={RouteTitleText}, iteration_count={iterationCount}");
     }
 
     private void StopAutoSendButton_Click(object sender, RoutedEventArgs e)
@@ -633,7 +633,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         var targetPath = button.Tag as string;
         if (string.IsNullOrWhiteSpace(targetPath))
         {
-            AddSystemMessage("当前消息没有可打开的下载位置。");
+            AddSystemMessage("This message has no download location to open.");
             return;
         }
 
@@ -643,7 +643,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         }
         catch (Exception ex)
         {
-            AddSystemMessage($"打开下载位置失败：{ex.Message}");
+            AddSystemMessage($"Failed to open download location: {ex.Message}");
         }
     }
 
@@ -656,7 +656,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         catch (Exception ex)
         {
             StopAutoSend(logMessage: false);
-            AddSystemMessage($"自动发送因错误而停止：{ex.Message}");
+            AddSystemMessage($"Auto-send stopped due to an error: {ex.Message}");
         }
     }
 
@@ -687,7 +687,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (_activeConversation is null)
         {
-            AddSystemMessage("先从左侧通讯录或最近会话里选中一个联系人。");
+            AddSystemMessage("Pick a contact from the left address book or recent conversations first.");
             return;
         }
 
@@ -715,22 +715,22 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
                 portOverride: ParsePort());
 
             ConnectionStatusText =
-                $"已连接到 {summary.Host}:{summary.Port}，来源 {summary.Source}。"
-                + $" client_id={summary.ClientId}，worker_count={summary.WorkerCount}，client_count={summary.ClientCount}";
-            FooterStatusText = $"已连接 {summary.Host}:{summary.Port}";
+                $"Connected to {summary.Host}:{summary.Port} via {summary.Source}."
+                + $" client_id={summary.ClientId}, worker_count={summary.WorkerCount}, client_count={summary.ClientCount}";
+            FooterStatusText = $"Connected {summary.Host}:{summary.Port}";
             ClusterHealthText =
-                $"{summary.WorkerCount} 台 worker 在线，"
-                + $"{summary.ClientCount} 个 client 已接入，"
+                $"{summary.WorkerCount} worker(s) online, "
+                + $"{summary.ClientCount} client(s) attached, "
                 + $"client_id={summary.ClientId}";
 
             TouchActiveConversation(
                 $"client_id={summary.ClientId} · {summary.WorkerCount} workers · {summary.ClientCount} clients",
                 ConnectionStatusText);
-            AddSystemMessage($"已连接 {summary.Host}:{summary.Port} · {summary.Source}");
+            AddSystemMessage($"Connected {summary.Host}:{summary.Port} · {summary.Source}");
         }
         catch (Exception ex)
         {
-            AddSystemMessage($"连接失败：{ex.Message}");
+            AddSystemMessage($"Connection failed: {ex.Message}");
         }
     }
 
@@ -744,7 +744,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         await ConnectAsync();
         if (!_backend.IsConnected)
         {
-            throw new InvalidOperationException("连接仍不可用。");
+            throw new InvalidOperationException("Connection is still unavailable.");
         }
     }
 
@@ -777,9 +777,9 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             var streamId = ResolveStreamId(conversation);
             AddUserMessage(
                 conversation,
-                header: isAutomated ? "自动发送" : "我",
+                header: isAutomated ? "Auto-send" : "Me",
                 body:
-                $"发送 {GemvMethod}\n"
+                $"Send {GemvMethod}\n"
                 + $"size={size}\n"
                 + $"vector_length={vectorLength}\n"
                 + $"seed=0x{vectorSeed:X16}\n"
@@ -803,7 +803,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         }
         catch (Exception ex)
         {
-            AddSystemMessage(conversation, $"GEMV 请求失败：{ex.Message}");
+            AddSystemMessage(conversation, $"GEMV request failed: {ex.Message}");
         }
         finally
         {
@@ -837,9 +837,9 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
 
             AddUserMessage(
                 conversation,
-                header: isAutomated ? "自动发送" : "我",
+                header: isAutomated ? "Auto-send" : "Me",
                 body:
-                $"运行 {Conv2dMethod}\n"
+                $"Run {Conv2dMethod}\n"
                 + $"size={size}\n"
                 + $"shape={shape.TensorH}x{shape.TensorW} · {shape.ChannelsIn}->{shape.ChannelsOut} · k={shape.KernelSize} · pad={shape.Padding} · stride={shape.Stride}\n"
                 + $"iteration_count={iterationCount}",
@@ -861,7 +861,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         }
         catch (Exception ex)
         {
-            AddSystemMessage(conversation, $"Conv2d 请求失败：{ex.Message}");
+            AddSystemMessage(conversation, $"Conv2d request failed: {ex.Message}");
         }
         finally
         {
@@ -881,7 +881,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         var content = isAutomated ? AutoContentTextBox.Text : ManualInputTextBox.Text;
         if (string.IsNullOrWhiteSpace(content))
         {
-            AddSystemMessage(conversation, "还没有可发送的文本内容。");
+            AddSystemMessage(conversation, "No text content to send yet.");
             return;
         }
         if (!TryParseIterationCount(out var iterationCount))
@@ -896,7 +896,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
 
             AddUserMessage(
                 conversation,
-                header: isAutomated ? "自动发送" : "我",
+                header: isAutomated ? "Auto-send" : "Me",
                 body: content.Trim(),
                 meta: $"{BuildRequestMeta(isAutomated)} method={FreeContentMethod} iteration_count={iterationCount}");
 
@@ -920,7 +920,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         }
         catch (Exception ex)
         {
-            AddSystemMessage(conversation, $"文本请求失败：{ex.Message}");
+            AddSystemMessage(conversation, $"Text request failed: {ex.Message}");
         }
         finally
         {
@@ -936,7 +936,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             bubbleBackground: GetBrush("PeerBubbleBrush"),
             bubbleBorder: GetBrush("PeerBubbleBorderBrush"),
             foreground: GetBrush("PrimaryTextBrush"),
-            header: "主节点",
+            header: "Main node",
             body: summary.StatusCode == 200 ? BuildSuccessBody(summary) : $"status_code={summary.StatusCode}\n{summary.ErrorMessage}",
             meta:
                 $"request_id={summary.RequestId} · method={summary.Method} · "
@@ -955,28 +955,28 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
                 bubbleBackground: GetBrush("SystemBubbleBrush"),
                 bubbleBorder: GetBrush("SystemBubbleBorderBrush"),
                 foreground: GetBrush("PrimaryTextBrush"),
-                header: "下载完成",
+                header: "Download complete",
                 body:
-                    $"artifact 已保存到本地。\n{summary.LocalArtifactPath}",
+                    $"Artifact saved locally.\n{summary.LocalArtifactPath}",
                 meta: DateTime.Now.ToString("HH:mm"),
                 avatarText: "DL",
                 avatarBackground: GetBrush("AvatarPinkBrush"),
                 avatarForeground: GetBrush("AvatarLetterBrush"),
                 avatarVisibility: Visibility.Visible,
                 headerVisibility: Visibility.Visible,
-                actionText: "打开下载位置",
+                actionText: "Open download location",
                 actionTargetPath: summary.LocalArtifactPath,
                 actionVisibility: Visibility.Visible);
         }
         else if (summary.ResultArtifact is not null && !string.IsNullOrWhiteSpace(summary.ArtifactDownloadError))
         {
-            AddSystemMessage(conversation, $"artifact 下载失败：{summary.ArtifactDownloadError}");
+            AddSystemMessage(conversation, $"Artifact download failed: {summary.ArtifactDownloadError}");
         }
 
         ClusterHealthText =
-            $"{summary.WorkerCount} 台 worker，"
-            + $"{summary.ClientCount} 个 client，"
-            + $"最近 request_id={summary.RequestId}";
+            $"{summary.WorkerCount} worker(s), "
+            + $"{summary.ClientCount} client(s), "
+            + $"latest request_id={summary.RequestId}";
         if (ReferenceEquals(conversation, _activeConversation))
         {
             TouchActiveConversation(
@@ -1015,12 +1015,12 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
                     + $"inline_preview=[{preview}]";
             }
 
-            return $"status_code={summary.StatusCode}\nconv2d 已完成，但当前没有 inline output。";
+            return $"status_code={summary.StatusCode}\nconv2d finished, but there is no inline output.";
         }
 
         if (summary.OutputValues.Count == 0)
         {
-            return $"status_code={summary.StatusCode}\n请求已完成，但没有返回 float vector payload。";
+            return $"status_code={summary.StatusCode}\nRequest finished, but no float vector payload was returned.";
         }
 
         var previewCount = Math.Min(8, summary.OutputValues.Count);
@@ -1044,12 +1044,12 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             bubbleBackground: GetBrush("SystemBubbleBrush"),
             bubbleBorder: GetBrush("SystemBubbleBorderBrush"),
             foreground: GetBrush("PrimaryTextBrush"),
-            header: "主节点已接受",
+            header: "Accepted by main node",
             body:
                 $"task_id={acknowledgement.TaskId}\n"
                 + $"method={acknowledgement.Method}\n"
                 + $"size={(string.IsNullOrWhiteSpace(acknowledgement.Size) ? "(default)" : acknowledgement.Size)}\n"
-                + "主节点已经受理请求，正在等待集群结果，请稍候。",
+                + "The main node accepted the request and is waiting on cluster results, please wait.",
             meta: $"accepted {acceptedAt}",
             avatarText: "ACK",
             avatarBackground: GetBrush("AvatarPinkBrush"),
@@ -1069,7 +1069,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             header: header,
             body: body,
             meta: meta,
-            avatarText: "我",
+            avatarText: "Me",
             avatarBackground: GetBrush("ClusterGreenBrush"),
             avatarForeground: GetBrush("PrimaryTextBrush"),
             avatarVisibility: Visibility.Collapsed,
@@ -1094,7 +1094,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             bubbleBackground: GetBrush("SystemBubbleBrush"),
             bubbleBorder: GetBrush("SystemBubbleBorderBrush"),
             foreground: GetBrush("PrimaryTextBrush"),
-            header: "系统",
+            header: "System",
             body: body,
             meta: DateTime.Now.ToString("HH:mm"),
             avatarText: "SYS",
@@ -1207,7 +1207,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         }
         else
         {
-            conversation.BadgeText = "新";
+            conversation.BadgeText = "New";
             conversation.BadgeVisibility = Visibility.Visible;
         }
     }
@@ -1222,7 +1222,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         _autoTimer.Stop();
         if (logMessage)
         {
-            AddSystemMessage("自动发送已停止。");
+            AddSystemMessage("Auto-send stopped.");
         }
     }
 
@@ -1235,7 +1235,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             return true;
         }
 
-        AddSystemMessage("Vector seed 必须是有效的 64-bit 无符号整数，例如 0x0FEDCBA987654321。");
+        AddSystemMessage("Vector seed must be a valid 64-bit unsigned integer, e.g. 0x0FEDCBA987654321.");
         return false;
     }
 
@@ -1246,7 +1246,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             return true;
         }
 
-        AddSystemMessage("iteration_count 必须是正整数。");
+        AddSystemMessage("iteration_count must be a positive integer.");
         return false;
     }
 
@@ -1262,7 +1262,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             return port;
         }
 
-        AddSystemMessage("TCP 端口必须是 1 到 65535 之间的整数。");
+        AddSystemMessage("TCP port must be an integer between 1 and 65535.");
         return null;
     }
 
@@ -1351,7 +1351,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     {
         var shape = ResolveConv2dShape(size ?? "small");
         return
-            $"Conv2d 当前规格：{shape.TensorH}x{shape.TensorW} · {shape.ChannelsIn}->{shape.ChannelsOut} · "
+            $"Current Conv2d shape: {shape.TensorH}x{shape.TensorW} · {shape.ChannelsIn}->{shape.ChannelsOut} · "
             + $"k={shape.KernelSize} · pad={shape.Padding} · stride={shape.Stride}";
     }
 
@@ -1360,8 +1360,8 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         var resolvedSize = NormalizeGemvSize(size);
         var vectorLength = ResolveGemvVectorLength(resolvedSize);
         return
-            $"GEMV 当前矩阵规格：{resolvedSize} · request_vector_length={vectorLength} · "
-            + "seed 会映射到 deterministic float32 request vector。";
+            $"Current GEMV matrix size: {resolvedSize} · request_vector_length={vectorLength} · "
+            + "the seed maps to a deterministic float32 request vector.";
     }
 
     private static string? NormalizeOptionalText(string? value)
@@ -1371,7 +1371,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
 
     private string BuildRequestMeta(bool isAutomated)
     {
-        var source = isAutomated ? "自动" : "手动";
+        var source = isAutomated ? "Auto" : "Manual";
         return $"{source} {DateTime.Now:HH:mm}";
     }
 
@@ -1388,18 +1388,18 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         }
 
         var message =
-            $"显示诊断：awareness={awareness}，window_dpi={windowDpi}，"
-            + $"rasterization_scale={rasterizationScale:0.###}，"
+            $"Display diagnostics: awareness={awareness}, window_dpi={windowDpi}, "
+            + $"rasterization_scale={rasterizationScale:0.###}, "
             + RuntimeBootstrap.DescribeStartupState();
         if (awareness != "PerMonitorV2")
         {
-            message += "\n当前模式下 Windows 可能会对整个应用做位图缩放，导致界面发虚。";
+            message += "\nIn this mode Windows may apply bitmap scaling to the whole app, which can blur the UI.";
         }
         else
         {
             message +=
-                "\nPerMonitorV2 理论上可以避免位图缩放。"
-                + "如果界面仍然发虚，再检查 EXE 的 Compatibility -> High DPI 设置。";
+                "\nPerMonitorV2 should avoid bitmap scaling in theory. "
+                + "If the UI still looks blurry, check the EXE's Compatibility -> High DPI settings.";
         }
 
         return message;
@@ -1409,7 +1409,8 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (File.Exists(targetPath))
         {
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{targetPath}\"")
+            var absolute = Path.GetFullPath(targetPath);
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{absolute}\"")
             {
                 UseShellExecute = true,
             });
@@ -1418,14 +1419,15 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
 
         if (Directory.Exists(targetPath))
         {
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{targetPath}\"")
+            var absolute = Path.GetFullPath(targetPath);
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{absolute}\"")
             {
                 UseShellExecute = true,
             });
             return;
         }
 
-        throw new FileNotFoundException("下载位置不存在。", targetPath);
+        throw new FileNotFoundException("Download location does not exist.", targetPath);
     }
 
     private void QueueDisplayDiagnostics()
@@ -1449,12 +1451,12 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
                 }
                 catch (Exception ex)
                 {
-                    AddSystemMessage($"读取显示诊断失败：{ex.Message}");
+                    AddSystemMessage($"Failed to read display diagnostics: {ex.Message}");
                 }
             }))
         {
             _reportedDisplayDiagnostics = true;
-            AddSystemMessage("无法把显示诊断排进 UI dispatcher。");
+            AddSystemMessage("Unable to queue display diagnostics onto the UI dispatcher.");
         }
     }
 

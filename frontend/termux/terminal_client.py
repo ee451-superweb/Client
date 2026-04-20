@@ -22,6 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     return run_interactive_client(
         argv,
         description="superweb-client Termux terminal launcher",
+        role="termux",
     )
 
 

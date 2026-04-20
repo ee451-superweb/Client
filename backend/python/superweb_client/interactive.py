@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import argparse
 import itertools
+import logging
 
 from .constants import (
+    CONV2D_CLIENT_RESPONSE_FULL,
+    CONV2D_CLIENT_RESPONSE_STATS_ONLY,
+    CONV2D_DEFAULT_STATS_MAX_SAMPLES,
     DEFAULT_BUFFER_SIZE,
     DEFAULT_CLIENT_NAME,
     DEFAULT_DISCOVERY_ATTEMPTS,
@@ -21,6 +25,7 @@ from .constants import (
     METHOD_CONV2D,
     WORKLOAD_SIZE_LARGE,
 )
+from .logging_setup import configure_logging, current_log_path
 from .session import RequestResult, SuperWebClientSession, connect_session, resolve_main_node_endpoint
 from .dataset.gemv import (
     DEFAULT_VECTOR_SEED,
@@ -29,6 +34,9 @@ from .dataset.gemv import (
     vector_length_for_size,
 )
 from .wire.discovery import normalize_manual_address
+
+
+logger = logging.getLogger(__name__)
 
 _LOCAL_REQUEST_COUNTER = itertools.count(1)
 
@@ -67,6 +75,11 @@ def build_terminal_parser(description: str) -> argparse.ArgumentParser:
     parser.add_argument("--retry-delay", type=float, default=DEFAULT_DISCOVERY_RETRY_DELAY, help="Seconds to wait between discovery attempts.")
     parser.add_argument("--buffer-size", type=int, default=DEFAULT_BUFFER_SIZE, help="UDP receive buffer size.")
     parser.add_argument("--multicast-ttl", type=int, default=DEFAULT_MULTICAST_TTL, help="mDNS sender TTL.")
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Write DEBUG-level trace into the per-session client log file.",
+    )
     return parser
 
 
@@ -75,13 +88,23 @@ def _request_id_from_clock(prefix: str = "client") -> str:
     return f"{normalized_prefix}-{next(_LOCAL_REQUEST_COUNTER):x}"
 
 
+def _logged_input(prompt: str, *, preview_limit: int = 240) -> str:
+    raw = input(prompt)
+    if len(raw) > preview_limit:
+        shown = f"{raw[:preview_limit]!r}... ({len(raw)} chars total)"
+    else:
+        shown = repr(raw)
+    logger.info("prompt=%r input=%s", prompt, shown)
+    return raw
+
+
 def _auto_conv2d_download_name(size: str) -> str:
     normalized_size = normalize_request_size(size, default=WORKLOAD_SIZE_LARGE)
     return f"{_request_id_from_clock('conv2d')}-{normalized_size}"
 
 
 def _prompt_size(prompt: str, *, default: str = WORKLOAD_SIZE_LARGE) -> str:
-    raw = input(prompt).strip()
+    raw = _logged_input(prompt).strip()
     normalized = normalize_request_size(raw, default=default)
     if normalized not in {"small", "mid", "large"}:
         raise ValueError("size must be small, mid, or large")
@@ -133,7 +156,27 @@ def _print_response(result: RequestResult, preview_count: int) -> None:
     if result.saved_output_path is not None:
         print(f"downloaded_to={result.saved_output_path}", flush=True)
     if result.artifact_downloaded:
+        if result.artifact_checksum:
+            print(f"checksum={result.artifact_checksum}", flush=True)
         return
+
+    conv2d_payload = response.conv2d_payload if response.method == METHOD_CONV2D else None
+    if conv2d_payload is not None and conv2d_payload.stats_element_count:
+        count = conv2d_payload.stats_element_count
+        stats_sum = conv2d_payload.stats_sum
+        stats_sum_squares = conv2d_payload.stats_sum_squares
+        mean = stats_sum / count if count else 0.0
+        variance = max(stats_sum_squares / count - mean * mean, 0.0) if count else 0.0
+        print(
+            f"stats_only element_count={count} sum={stats_sum:.6f} "
+            f"sum_squares={stats_sum_squares:.6f} mean={mean:.6f} variance={variance:.6f}",
+            flush=True,
+        )
+        samples = list(conv2d_payload.stats_samples)
+        if samples:
+            print(f"samples={_preview(samples, len(samples))}", flush=True)
+        return
+
     if result.output_values:
         print(f"output_preview={_preview(result.output_values, preview_count)}", flush=True)
         return
@@ -148,14 +191,27 @@ def _print_response(result: RequestResult, preview_count: int) -> None:
 
 def _send_conv2d_request(session: SuperWebClientSession, args: argparse.Namespace) -> None:
     size = _prompt_size("size [small/mid/large, default large]: ")
-    download_name = _prompt_optional(
-        "download name [used as your local download name; press Enter for an auto-assigned name]: "
-    )
-    resolved_download_name = download_name or _auto_conv2d_download_name(size)
+    want_full = _prompt_yes_no("download full result? [Y/n]: ", default=True)
+    if want_full:
+        client_response_mode = CONV2D_CLIENT_RESPONSE_FULL
+        stats_max_samples = CONV2D_DEFAULT_STATS_MAX_SAMPLES
+        download_name = _prompt_optional(
+            "download name [used as your local download name; press Enter for an auto-assigned name]: "
+        )
+        resolved_download_name = download_name or _auto_conv2d_download_name(size)
+    else:
+        client_response_mode = CONV2D_CLIENT_RESPONSE_STATS_ONLY
+        stats_max_samples = _prompt_positive_int(
+            f"max samples [default {CONV2D_DEFAULT_STATS_MAX_SAMPLES}]: ",
+            default=CONV2D_DEFAULT_STATS_MAX_SAMPLES,
+        )
+        resolved_download_name = ""
     print(
         f"sending {METHOD_CONV2D} "
-        f"size={size} download_name={resolved_download_name} "
-        f"iteration_count={args.iteration_count}",
+        f"size={size} download_name={resolved_download_name or '<stats_only>'} "
+        f"iteration_count={args.iteration_count} "
+        f"client_response_mode={'stats_only' if client_response_mode == CONV2D_CLIENT_RESPONSE_STATS_ONLY else 'full'} "
+        f"stats_max_samples={stats_max_samples}",
         flush=True,
     )
     result = session.request_conv2d(
@@ -165,8 +221,10 @@ def _send_conv2d_request(session: SuperWebClientSession, args: argparse.Namespac
         local_download_name=resolved_download_name,
         iteration_count=args.iteration_count,
         stream_id=args.stream_id,
+        client_response_mode=client_response_mode,
+        stats_max_samples=stats_max_samples,
         on_task_accepted=lambda task_id: print(
-            f"CLIENT_REQUEST_OK task_id={task_id} method={METHOD_CONV2D} size={size} download_name={resolved_download_name}",
+            f"CLIENT_REQUEST_OK task_id={task_id} method={METHOD_CONV2D} size={size} download_name={resolved_download_name or '<stats_only>'}",
             flush=True,
         ),
     )
@@ -174,7 +232,28 @@ def _send_conv2d_request(session: SuperWebClientSession, args: argparse.Namespac
 
 
 def _prompt_optional(prompt: str) -> str:
-    return input(prompt).strip()
+    return _logged_input(prompt).strip()
+
+
+def _prompt_yes_no(prompt: str, *, default: bool) -> bool:
+    raw = _logged_input(prompt).strip().lower()
+    if not raw:
+        return default
+    if raw in {"y", "yes"}:
+        return True
+    if raw in {"n", "no"}:
+        return False
+    raise ValueError("answer must be y or n")
+
+
+def _prompt_positive_int(prompt: str, *, default: int) -> int:
+    raw = _logged_input(prompt).strip()
+    if not raw:
+        return default
+    value = int(raw)
+    if value <= 0:
+        raise ValueError("value must be positive")
+    return value
 
 
 def _resolve_endpoint_with_fallback(args: argparse.Namespace) -> tuple[str, int, str]:
@@ -193,7 +272,7 @@ def _resolve_endpoint_with_fallback(args: argparse.Namespace) -> tuple[str, int,
         )
     except RuntimeError as exc:
         print(f"main-node discovery failed: {exc}", flush=True)
-        manual = input("Enter host[:port] for manual connect, or press Enter to quit: ").strip()
+        manual = _logged_input("Enter host[:port] for manual connect, or press Enter to quit: ").strip()
         if not manual:
             raise
         host, port = normalize_manual_address(manual, args.port or DEFAULT_TCP_PORT)
@@ -242,7 +321,7 @@ def _send_gemv_request(session: SuperWebClientSession, args: argparse.Namespace)
 
 def _send_free_content(session: SuperWebClientSession, args: argparse.Namespace) -> None:
     method = METHOD_FREE_CONTENT
-    content = input("free content [press Enter to cancel]: ")
+    content = _logged_input("free content [press Enter to cancel]: ")
     if not content:
         print("nothing sent", flush=True)
         return
@@ -263,10 +342,21 @@ def _send_free_content(session: SuperWebClientSession, args: argparse.Namespace)
     _print_response(result, args.preview_count)
 
 
-def run_interactive_client(argv: list[str] | None, *, description: str) -> int:
+def run_interactive_client(argv: list[str] | None, *, description: str, role: str = "client") -> int:
     """Run the interactive terminal client loop."""
 
     args = build_terminal_parser(description).parse_args(argv)
+    if args.verbose:
+        configure_logging(verbose=True, role=role)
+        log_path = current_log_path()
+        if log_path is not None:
+            print(f"logging session events to {log_path}", flush=True)
+        logger.info(
+            "interactive client start role=%s host=%s port=%s",
+            role,
+            args.host or "<auto>",
+            args.port if args.port is not None else "<auto>",
+        )
     session: SuperWebClientSession | None = None
     try:
         session = _connect_and_join(args)
@@ -277,7 +367,7 @@ def run_interactive_client(argv: list[str] | None, *, description: str) -> int:
             print(f"2. Send {METHOD_CONV2D}", flush=True)
             print("3. Send free content", flush=True)
             print("4. Exit", flush=True)
-            choice = input("> ").strip()
+            choice = _logged_input("> ").strip()
 
             if choice == "1":
                 _send_gemv_request(session, args)
@@ -287,14 +377,17 @@ def run_interactive_client(argv: list[str] | None, *, description: str) -> int:
                 _send_free_content(session, args)
             elif choice == "4":
                 print("bye", flush=True)
+                logger.info("interactive client exited via menu")
                 return 0
             else:
                 print("please choose 1, 2, 3, or 4", flush=True)
     except KeyboardInterrupt:
         print("\ninterrupted", flush=True)
+        logger.warning("interactive client interrupted by user")
         return 130
     except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
         print(f"client session failed: {exc}", flush=True)
+        logger.error("interactive client session failed: %s", exc)
         return 1
     finally:
         if session is not None:

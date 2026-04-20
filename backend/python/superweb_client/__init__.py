@@ -1,5 +1,7 @@
 """Client-local core package for superweb-cluster."""
 
+import logging as _logging
+
 from .constants import (
     APP_NAME,
     DEFAULT_CLIENT_NAME,
@@ -12,7 +14,10 @@ from .constants import (
     DEFAULT_MULTICAST_TTL,
     DEFAULT_TCP_CONNECT_TIMEOUT,
     DEFAULT_TCP_PORT,
+    LOGGER_NAME,
     METHOD_FREE_CONTENT,
     METHOD_GEMV,
     SUPERWEB_CLIENT_NAME,
 )
+
+_logging.getLogger(LOGGER_NAME).addHandler(_logging.NullHandler())

@@ -49,7 +49,7 @@
                                             <StackPanel Spacing="12">
                                                 <TextBlock Text="Connect to main node" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
                                                 <TextBlock
-                                                    Text="连接入口被收进 logo 下拉，保持 Fluent 风格的主界面清爽。"
+                                                    Text="Connection entry is tucked into the logo dropdown to keep the Fluent main surface uncluttered."
                                                     TextWrapping="Wrap"
                                                     Foreground="{StaticResource SecondaryTextBrush}" />
                                                 <TextBox x:Name="ClientNameTextBox" Header="Client name" Text="windows winui3 client" />
@@ -132,7 +132,7 @@
                                     Grid.Column="1"
                                     Background="Transparent"
                                     BorderThickness="0"
-                                    PlaceholderText="搜索会话或联系人" />
+                                    PlaceholderText="Search conversations or contacts" />
                             </Grid>
                         </Border>
 
@@ -142,7 +142,7 @@
                             FontSize="18"
                             FontWeight="SemiBold"
                             Foreground="{StaticResource PrimaryTextBrush}"
-                            Text="最近会话" />
+                            Text="Recent conversations" />
 
                         <ListView
                             x:Name="ConversationList"
@@ -236,7 +236,7 @@
                             FontSize="18"
                             FontWeight="SemiBold"
                             Foreground="{StaticResource PrimaryTextBrush}"
-                            Text="通讯录" />
+                            Text="Contacts" />
 
                         <ListView
                             x:Name="ContactList"
@@ -500,7 +500,7 @@
                         <StackPanel Spacing="12">
                             <TextBlock Text="Automation" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
                             <TextBlock
-                                Text="Automation 固定放在右边栏，并且跟随当前会话方法。"
+                                Text="Automation stays pinned to the right pane and follows the current conversation's method."
                                 TextWrapping="Wrap"
                                 Foreground="{StaticResource SecondaryTextBrush}" />
                             <StackPanel Spacing="8" Visibility="{x:Bind VectorSeedVisibility, Mode=OneWay}">

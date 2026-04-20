@@ -141,6 +141,11 @@ class ClientRequestOk:
     size: str
     object_id: str
     accepted_timestamp_ms: int
+    # Data-plane handshake fields assigned by main; empty means inline-only.
+    upload_id: str = ""
+    download_id: str = ""
+    data_endpoint_host: str = ""
+    data_endpoint_port: int = 0
 
 
 @dataclass(slots=True)
@@ -164,6 +169,8 @@ class Conv2dRequestPayload:
     stride: int = 1
     client_response_mode: int = 0
     stats_max_samples: int = 0
+    upload_size_bytes: int = 0
+    upload_checksum: str = ""
 
 
 @dataclass(slots=True)
@@ -1023,6 +1030,10 @@ def build_client_request_ok(
     size: str = "",
     object_id: str,
     accepted_timestamp_ms: int | None = None,
+    upload_id: str = "",
+    download_id: str = "",
+    data_endpoint_host: str = "",
+    data_endpoint_port: int = 0,
 ) -> RuntimeEnvelope:
     """Create one main-node acknowledgement carrying the assigned task id."""
 
@@ -1037,6 +1048,10 @@ def build_client_request_ok(
             size=size,
             object_id=object_id,
             accepted_timestamp_ms=accepted_timestamp_ms,
+            upload_id=upload_id,
+            download_id=download_id,
+            data_endpoint_host=data_endpoint_host,
+            data_endpoint_port=data_endpoint_port,
         ),
     )
 

@@ -17,7 +17,7 @@ public sealed class NativeClientBackend : IDisposable
     private const uint SmallVectorLength = 4096;
     private const uint MidVectorLength = 16384;
     private const uint LargeVectorLength = 32768;
-    private const double ArtifactTransferTimeoutSeconds = 30.0;
+    private const double ArtifactTransferTimeoutSeconds = 3600.0;
 
     private static readonly SwcRequestAcceptedCallback RequestAcceptedCallbackThunk = HandleRequestAccepted;
 
@@ -399,11 +399,11 @@ public sealed class NativeClientBackend : IDisposable
         }
         if (!artifact.Ready)
         {
-            return new ArtifactDownloadResult(null, false, "artifact 尚未标记为 ready");
+            return new ArtifactDownloadResult(null, false, "artifact is not marked ready yet");
         }
         if (string.IsNullOrWhiteSpace(artifact.TransferHost) || artifact.TransferPort == 0)
         {
-            return new ArtifactDownloadResult(null, false, "artifact 缺少可用的传输地址");
+            return new ArtifactDownloadResult(null, false, "artifact has no usable transfer address");
         }
 
         try
@@ -440,34 +440,12 @@ public sealed class NativeClientBackend : IDisposable
             }
         }
 
-        throw new IOException("无法在 download 目录里分配唯一的 artifact 文件名。");
+        throw new IOException("Unable to allocate a unique artifact file name in the download directory.");
     }
 
     private static string ResolveDownloadDirectory()
     {
-        var currentDirectory = Environment.CurrentDirectory;
-        if (Directory.Exists(Path.Combine(currentDirectory, "backend"))
-            && Directory.Exists(Path.Combine(currentDirectory, "frontend")))
-        {
-            return Path.Combine(currentDirectory, "download");
-        }
-
-        var probe = new DirectoryInfo(AppContext.BaseDirectory);
-        while (probe is not null)
-        {
-            if (Directory.Exists(Path.Combine(probe.FullName, "backend"))
-                && Directory.Exists(Path.Combine(probe.FullName, "frontend")))
-            {
-                return Path.Combine(probe.FullName, "download");
-            }
-
-            probe = probe.Parent;
-        }
-
-        return Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "superweb-client",
-            "download");
+        return "download";
     }
 
     private static string ResolveArtifactSuffix(string method, string contentType)
@@ -519,8 +497,8 @@ public sealed class NativeClientBackend : IDisposable
         {
             var initHeader = Combine(headerPrefix, ReadExactly(stream, 20));
             declaredSizeBytes = BinaryPrimitives.ReadUInt64BigEndian(initHeader.AsSpan(6, 8));
-            var checksumLength = BinaryPrimitives.ReadUInt32BigEndian(initHeader.AsSpan(14, 4));
-            var contentTypeLength = BinaryPrimitives.ReadUInt32BigEndian(initHeader.AsSpan(18, 4));
+            var checksumLength = BinaryPrimitives.ReadUInt32BigEndian(initHeader.AsSpan(18, 4));
+            var contentTypeLength = BinaryPrimitives.ReadUInt32BigEndian(initHeader.AsSpan(22, 4));
             var payload = ReadExactly(stream, checked((int)(checksumLength + contentTypeLength)));
             checksum = Encoding.UTF8.GetString(payload, 0, checked((int)checksumLength));
             contentType = Encoding.UTF8.GetString(payload, checked((int)checksumLength), checked((int)contentTypeLength));
@@ -532,7 +510,7 @@ public sealed class NativeClientBackend : IDisposable
         }
         else
         {
-            throw new InvalidDataException("artifact 下载链路收到未知的首帧类型。");
+            throw new InvalidDataException("Unknown initial frame type on the artifact download channel.");
         }
 
         using var fileStream = File.Create(tmpPath);
@@ -562,7 +540,7 @@ public sealed class NativeClientBackend : IDisposable
                 var finalSize = BinaryPrimitives.ReadUInt64BigEndian(endHeader.AsSpan(6, 8));
                 if (finalSize != bytesWritten)
                 {
-                    throw new InvalidDataException("artifact 结束帧的大小与实际下载字节数不一致。");
+                    throw new InvalidDataException("Artifact end-frame size does not match the bytes downloaded.");
                 }
                 break;
             }
@@ -573,7 +551,7 @@ public sealed class NativeClientBackend : IDisposable
                 return;
             }
 
-            throw new InvalidDataException("artifact 下载链路收到未知的数据帧类型。");
+            throw new InvalidDataException("Unknown data frame type on the artifact download channel.");
         }
 
         sha256.TransformFinalBlock([], 0, 0);
@@ -613,7 +591,7 @@ public sealed class NativeClientBackend : IDisposable
             || headerPrefix[3] != (byte)'D'
             || headerPrefix[4] != 1)
         {
-            throw new InvalidDataException("artifact 传输协议头无效。");
+            throw new InvalidDataException("Invalid artifact transfer protocol header.");
         }
     }
 
@@ -634,7 +612,7 @@ public sealed class NativeClientBackend : IDisposable
             var read = stream.Read(buffer, offset, size - offset);
             if (read <= 0)
             {
-                throw new IOException("artifact 数据面连接在传输过程中被关闭。");
+                throw new IOException("Artifact data-plane connection was closed mid-transfer.");
             }
             offset += read;
         }

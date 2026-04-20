@@ -72,12 +72,13 @@ class SessionPersistenceTests(unittest.TestCase):
                     output_vector=b"\x00\x00\x80?",
                 )
 
-                output_bytes, saved_output_path, artifact_path, artifact_downloaded = session._materialize_response_output(response)
+                output_bytes, saved_output_path, artifact_path, artifact_downloaded, checksum = session._materialize_response_output(response)
 
                 self.assertEqual(output_bytes, b"\x00\x00\x80?")
                 self.assertIsNotNone(saved_output_path)
                 self.assertIsNone(artifact_path)
                 self.assertFalse(artifact_downloaded)
+                self.assertEqual(checksum, "")
                 assert saved_output_path is not None
                 self.assertEqual(saved_output_path.read_bytes(), b"\x00\x00\x80?")
                 self.assertEqual(saved_output_path.parent, Path(temp_dir))
@@ -109,12 +110,13 @@ class SessionPersistenceTests(unittest.TestCase):
                     output_vector=b"superweb system overview",
                 )
 
-                output_bytes, saved_output_path, artifact_path, artifact_downloaded = session._materialize_response_output(response)
+                output_bytes, saved_output_path, artifact_path, artifact_downloaded, checksum = session._materialize_response_output(response)
 
                 self.assertEqual(output_bytes, b"superweb system overview")
                 self.assertIsNone(saved_output_path)
                 self.assertIsNone(artifact_path)
                 self.assertFalse(artifact_downloaded)
+                self.assertEqual(checksum, "")
                 self.assertEqual(list(Path(temp_dir).iterdir()), [])
         finally:
             left.close()
@@ -154,15 +156,16 @@ class SessionPersistenceTests(unittest.TestCase):
                 )
 
                 with patch("superweb_client.session.fetch_artifact_to_file") as fetch_mock:
-                    def _write_artifact(_, destination_path: Path, *, timeout: float) -> Path:
+                    def _write_artifact(_, destination_path: Path, *, timeout: float) -> tuple[Path, str]:
                         destination_path.write_bytes(b"artifact")
-                        return destination_path
+                        return destination_path, "mock-checksum"
 
                     fetch_mock.side_effect = _write_artifact
-                    output_bytes, saved_output_path, artifact_path, artifact_downloaded = session._materialize_response_output(response)
+                    output_bytes, saved_output_path, artifact_path, artifact_downloaded, checksum = session._materialize_response_output(response)
 
-                self.assertEqual(output_bytes, b"artifact")
+                self.assertEqual(output_bytes, b"")
                 self.assertTrue(artifact_downloaded)
+                self.assertEqual(checksum, "mock-checksum")
                 self.assertIsNotNone(saved_output_path)
                 self.assertEqual(saved_output_path, artifact_path)
                 assert saved_output_path is not None
@@ -208,18 +211,20 @@ class SessionPersistenceTests(unittest.TestCase):
                 )
 
                 with patch("superweb_client.session.fetch_artifact_to_file") as fetch_mock:
-                    def _write_artifact(_, destination_path: Path, *, timeout: float) -> Path:
+                    def _write_artifact(_, destination_path: Path, *, timeout: float) -> tuple[Path, str]:
                         destination_path.write_bytes(b"artifact")
-                        return destination_path
+                        return destination_path, "mock-checksum"
 
                     fetch_mock.side_effect = _write_artifact
-                    output_bytes, saved_output_path, artifact_path, artifact_downloaded = session._materialize_response_output(response)
+                    output_bytes, saved_output_path, artifact_path, artifact_downloaded, checksum = session._materialize_response_output(response)
 
-                self.assertEqual(output_bytes, b"artifact")
+                self.assertEqual(output_bytes, b"")
                 self.assertTrue(artifact_downloaded)
+                self.assertEqual(checksum, "mock-checksum")
                 assert saved_output_path is not None
                 self.assertEqual(saved_output_path.name, "iloveyou.bin")
                 self.assertEqual(saved_output_path, artifact_path)
+                self.assertEqual(saved_output_path.read_bytes(), b"artifact")
         finally:
             left.close()
             right.close()
@@ -252,7 +257,7 @@ class SessionPersistenceTests(unittest.TestCase):
                     return_value=mock.Mock(task_id="conv2d-5"),
                 ),
                 patch.object(session, "_wait_for", return_value=response),
-                patch.object(session, "_materialize_response_output", return_value=(b"", None, None, False)),
+                patch.object(session, "_materialize_response_output", return_value=(b"", None, None, False, "")),
                 patch("superweb_client.session.time.monotonic", side_effect=[10.0, 10.125, 15.625]),
             ):
                 result = session.request_payload(

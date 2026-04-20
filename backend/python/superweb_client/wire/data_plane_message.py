@@ -7,30 +7,32 @@ import struct
 MAGIC = b"SWAD"
 PROTOCOL_VERSION = 1
 
-MSG_REQUEST = 1
+MSG_DOWNLOAD_REQUEST = 1
 MSG_INIT = 2
 MSG_CHUNK = 3
 MSG_END = 4
 MSG_ERROR = 5
+MSG_DELIVER = 6
 
-REQUEST_HEADER = struct.Struct("!4sBBI")
+DOWNLOAD_REQUEST_HEADER = struct.Struct("!4sBBI")
 INIT_HEADER = struct.Struct("!4sBBQIII")
 CHUNK_HEADER = struct.Struct("!4sBBQI")
 END_HEADER = struct.Struct("!4sBBQ")
 ERROR_HEADER = struct.Struct("!4sBBI")
+DELIVER_HEADER = struct.Struct("!4sBBQIII")
 
 
-def encode_request(artifact_id: str) -> bytes:
+def encode_download_request(artifact_id: str) -> bytes:
     artifact_id_bytes = artifact_id.encode("utf-8")
-    return REQUEST_HEADER.pack(MAGIC, PROTOCOL_VERSION, MSG_REQUEST, len(artifact_id_bytes)) + artifact_id_bytes
+    return DOWNLOAD_REQUEST_HEADER.pack(MAGIC, PROTOCOL_VERSION, MSG_DOWNLOAD_REQUEST, len(artifact_id_bytes)) + artifact_id_bytes
 
 
-def decode_request(header: bytes, payload: bytes) -> str:
-    magic, version, message_type, length = REQUEST_HEADER.unpack(header)
-    if magic != MAGIC or version != PROTOCOL_VERSION or message_type != MSG_REQUEST:
-        raise ValueError("invalid artifact request header")
+def decode_download_request(header: bytes, payload: bytes) -> str:
+    magic, version, message_type, length = DOWNLOAD_REQUEST_HEADER.unpack(header)
+    if magic != MAGIC or version != PROTOCOL_VERSION or message_type != MSG_DOWNLOAD_REQUEST:
+        raise ValueError("invalid artifact download-request header")
     if len(payload) != length:
-        raise ValueError("artifact request payload length mismatch")
+        raise ValueError("artifact download-request payload length mismatch")
     return payload.decode("utf-8")
 
 
@@ -83,6 +85,41 @@ def decode_end(header: bytes) -> int:
     if magic != MAGIC or version != PROTOCOL_VERSION or message_type != MSG_END:
         raise ValueError("invalid artifact end header")
     return size_bytes
+
+
+def encode_deliver(
+    *,
+    upload_id: str,
+    size_bytes: int,
+    checksum: str,
+    content_type: str,
+) -> bytes:
+    upload_id_bytes = upload_id.encode("utf-8")
+    checksum_bytes = checksum.encode("utf-8")
+    content_type_bytes = content_type.encode("utf-8")
+    header = DELIVER_HEADER.pack(
+        MAGIC,
+        PROTOCOL_VERSION,
+        MSG_DELIVER,
+        size_bytes,
+        len(upload_id_bytes),
+        len(checksum_bytes),
+        len(content_type_bytes),
+    )
+    return header + upload_id_bytes + checksum_bytes + content_type_bytes
+
+
+def decode_deliver(header: bytes, payload: bytes) -> tuple[str, int, str, str]:
+    magic, version, message_type, size_bytes, upload_id_len, checksum_len, content_type_len = DELIVER_HEADER.unpack(header)
+    if magic != MAGIC or version != PROTOCOL_VERSION or message_type != MSG_DELIVER:
+        raise ValueError("invalid artifact deliver header")
+    expected_len = upload_id_len + checksum_len + content_type_len
+    if len(payload) != expected_len:
+        raise ValueError("artifact deliver payload length mismatch")
+    upload_id = payload[:upload_id_len].decode("utf-8")
+    checksum = payload[upload_id_len:upload_id_len + checksum_len].decode("utf-8")
+    content_type = payload[upload_id_len + checksum_len:].decode("utf-8")
+    return upload_id, size_bytes, checksum, content_type
 
 
 def encode_error(message: str) -> bytes:

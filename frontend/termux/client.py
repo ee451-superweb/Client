@@ -29,12 +29,16 @@ from superweb_client.constants import (  # noqa: E402
     DEFAULT_TCP_PORT,
     STATUS_OK,
 )
+from superweb_client.logging_setup import configure_logging, current_log_path, get_logger  # noqa: E402
 from superweb_client.session import connect_session, resolve_main_node_endpoint  # noqa: E402
 from superweb_client.dataset.gemv import (  # noqa: E402
     DEFAULT_VECTOR_LENGTH,
     DEFAULT_VECTOR_SEED,
     generate_default_request_vector_values,
 )
+
+
+logger = get_logger("frontend.termux_oneshot")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -83,6 +87,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--buffer-size", type=int, default=DEFAULT_BUFFER_SIZE, help="UDP receive buffer size.")
     parser.add_argument("--multicast-ttl", type=int, default=DEFAULT_MULTICAST_TTL, help="mDNS sender TTL.")
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Write DEBUG-level trace into the per-session client log file.",
+    )
     return parser
 
 
@@ -99,6 +108,17 @@ def main() -> int:
     """Run one terminal client request."""
 
     args = build_parser().parse_args()
+    if args.verbose:
+        configure_logging(verbose=True, role="termux-oneshot")
+        log_path = current_log_path()
+        if log_path is not None:
+            print(f"logging session events to {log_path}", flush=True)
+        logger.info(
+            "one-shot termux client start host=%s port=%s client_name=%s",
+            args.host or "<auto>",
+            args.port if args.port is not None else "<auto>",
+            args.client_name,
+        )
 
     try:
         host, port, source = resolve_main_node_endpoint(
@@ -115,6 +135,7 @@ def main() -> int:
         )
     except RuntimeError as exc:
         print(f"unable to resolve superweb-cluster main node: {exc}", flush=True)
+        logger.error("main-node resolution failed: %s", exc)
         return 1
 
     request_id = args.request_id or _request_id_from_clock()
@@ -174,6 +195,7 @@ def main() -> int:
         return 0 if response.status_code == STATUS_OK else 1
     except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
         print(f"client session failed: {exc}", flush=True)
+        logger.error("one-shot client session failed: %s", exc)
         return 1
     finally:
         if session is not None:
