@@ -32,6 +32,7 @@ def main(argv: list[str] | None = None) -> int:
                 argv,
                 description="superweb-client Windows terminal launcher",
                 role="windows-terminal",
+                default_client_name="windows superweb client",
             )
     except RuntimeError as exc:
         print(f"unable to configure Windows firewall for mDNS discovery: {exc}", flush=True)

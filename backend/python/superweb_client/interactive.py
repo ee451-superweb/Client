@@ -41,13 +41,13 @@ logger = logging.getLogger(__name__)
 _LOCAL_REQUEST_COUNTER = itertools.count(1)
 
 
-def build_terminal_parser(description: str) -> argparse.ArgumentParser:
+def build_terminal_parser(description: str, *, default_client_name: str = DEFAULT_CLIENT_NAME) -> argparse.ArgumentParser:
     """Build one CLI parser for the interactive terminal clients."""
 
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("host", nargs="?", help="Optional main-node host or IP override.")
     parser.add_argument("--port", type=int, help="Optional main-node TCP port override.")
-    parser.add_argument("--client-name", default=DEFAULT_CLIENT_NAME, help="Client name sent to the main node.")
+    parser.add_argument("--client-name", default=default_client_name, help="Client name sent to the main node.")
     parser.add_argument("--timeout", type=float, default=DEFAULT_TCP_CONNECT_TIMEOUT, help="Socket timeout in seconds. Defaults to 30.")
     parser.add_argument("--preview-count", type=int, default=8, help="How many response floats to preview.")
     parser.add_argument(
@@ -363,10 +363,16 @@ def _send_free_content(session: SuperWebClientSession, args: argparse.Namespace)
     _print_response(result, args.preview_count)
 
 
-def run_interactive_client(argv: list[str] | None, *, description: str, role: str = "client") -> int:
+def run_interactive_client(
+    argv: list[str] | None,
+    *,
+    description: str,
+    role: str = "client",
+    default_client_name: str = DEFAULT_CLIENT_NAME,
+) -> int:
     """Run the interactive terminal client loop."""
 
-    args = build_terminal_parser(description).parse_args(argv)
+    args = build_terminal_parser(description, default_client_name=default_client_name).parse_args(argv)
     if args.verbose:
         configure_logging(verbose=True, role=role)
         log_path = current_log_path()

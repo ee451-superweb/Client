@@ -18,7 +18,6 @@ ensure_python_backend_on_syspath()
 
 from superweb_client.constants import (  # noqa: E402
     DEFAULT_BUFFER_SIZE,
-    DEFAULT_CLIENT_NAME,
     DEFAULT_DISCOVERY_ATTEMPTS,
     DEFAULT_DISCOVERY_PORT,
     DEFAULT_DISCOVERY_RETRY_DELAY,
@@ -51,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         help="Optional main-node TCP port override. Defaults to the discovered port or 52020.",
     )
-    parser.add_argument("--client-name", default=DEFAULT_CLIENT_NAME, help="Client name sent to the main node.")
+    parser.add_argument("--client-name", default="termux superweb client", help="Client name sent to the main node.")
     parser.add_argument("--request-id", help="Explicit request id. Defaults to a timestamp-based id.")
     parser.add_argument("--object-id", default="", help="Optional object id field sent with CLIENT_REQUEST.")
     parser.add_argument("--stream-id", default="", help="Optional stream id field sent with CLIENT_REQUEST.")
