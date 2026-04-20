@@ -14,6 +14,7 @@ from client_bootstrap import ensure_python_backend_on_syspath  # noqa: E402
 ensure_python_backend_on_syspath()
 
 from superweb_client.interactive import run_interactive_client  # noqa: E402
+from superweb_client.logging_setup import configure_logging  # noqa: E402
 
 from frontend.windows_terminal.firewall import WindowsFirewallGuard  # noqa: E402
 
@@ -21,11 +22,17 @@ from frontend.windows_terminal.firewall import WindowsFirewallGuard  # noqa: E40
 def main(argv: list[str] | None = None) -> int:
     """Run the Windows terminal client with temporary mDNS firewall rules."""
 
+    verbose = bool(argv and "--verbose" in argv)
+    if verbose:
+        configure_logging(verbose=True, role="windows-terminal")
+
     try:
         with WindowsFirewallGuard():
             return run_interactive_client(
                 argv,
                 description="superweb-client Windows terminal launcher",
+                role="windows-terminal",
+                default_client_name="windows superweb client",
             )
     except RuntimeError as exc:
         print(f"unable to configure Windows firewall for mDNS discovery: {exc}", flush=True)

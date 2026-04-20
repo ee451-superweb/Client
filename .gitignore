@@ -2,6 +2,7 @@
 __pycache__/
 *.py[codz]
 *$py.class
+.DS_Store
 
 # C extensions
 *.so
@@ -14,6 +15,8 @@ dist/
 downloads/
 download/*
 !download/.gitkeep
+logs/*
+!logs/.gitkeep
 eggs/
 .eggs/
 lib/
@@ -218,6 +221,14 @@ frontend/windows_winui3/obj/
 *.exp
 *.lib
 *.dll
+
+# iOS client generated files
+frontend/ios/.bridge.pid
+frontend/ios/.bridge.log
+frontend/ios/build/
+frontend/ios/build-native/
+frontend/ios/build-device/
+frontend/ios/SuperWebClientIOS.swiftpm/.swiftpm/
 
 # Marimo
 marimo/_static/

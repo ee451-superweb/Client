@@ -1,4 +1,4 @@
-"""Client-local request-vector helpers."""
+"""Client-local GEMV request-vector helpers."""
 
 from .generator import (
     generate_default_request_vector_bytes,
@@ -17,4 +17,3 @@ from .spec import (
     normalize_request_size,
     vector_length_for_size,
 )
-

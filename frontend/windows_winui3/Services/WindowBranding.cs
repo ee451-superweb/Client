@@ -1,6 +1,7 @@
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
 
 namespace SuperWebClient.WinUI3.Services;
@@ -17,8 +18,9 @@ internal static class WindowBranding
 
         var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
         var appWindow = AppWindow.GetFromWindowId(windowId);
+        window.SystemBackdrop = new DesktopAcrylicBackdrop();
 
-        appWindow.Resize(new SizeInt32(1380, 920));
+        appWindow.Resize(new SizeInt32(1560, 960));
         appWindow.Title = "superweb-client";
 
         var iconPath = BrandingPaths.TryGetAppIconPath();
@@ -33,16 +35,16 @@ internal static class WindowBranding
         }
 
         var titleBar = appWindow.TitleBar;
-        titleBar.BackgroundColor = ColorHelper.FromArgb(255, 245, 250, 255);
-        titleBar.ForegroundColor = ColorHelper.FromArgb(255, 31, 43, 56);
+        titleBar.BackgroundColor = ColorHelper.FromArgb(255, 243, 244, 246);
+        titleBar.ForegroundColor = ColorHelper.FromArgb(255, 21, 24, 28);
         titleBar.ButtonBackgroundColor = Colors.Transparent;
-        titleBar.ButtonForegroundColor = ColorHelper.FromArgb(255, 31, 43, 56);
-        titleBar.ButtonHoverBackgroundColor = ColorHelper.FromArgb(255, 232, 242, 251);
-        titleBar.ButtonHoverForegroundColor = ColorHelper.FromArgb(255, 31, 43, 56);
-        titleBar.ButtonPressedBackgroundColor = ColorHelper.FromArgb(255, 210, 226, 240);
-        titleBar.ButtonPressedForegroundColor = ColorHelper.FromArgb(255, 31, 43, 56);
+        titleBar.ButtonForegroundColor = ColorHelper.FromArgb(255, 21, 24, 28);
+        titleBar.ButtonHoverBackgroundColor = ColorHelper.FromArgb(255, 236, 239, 243);
+        titleBar.ButtonHoverForegroundColor = ColorHelper.FromArgb(255, 21, 24, 28);
+        titleBar.ButtonPressedBackgroundColor = ColorHelper.FromArgb(255, 228, 230, 235);
+        titleBar.ButtonPressedForegroundColor = ColorHelper.FromArgb(255, 21, 24, 28);
         titleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
-        titleBar.InactiveBackgroundColor = ColorHelper.FromArgb(255, 248, 251, 254);
-        titleBar.InactiveForegroundColor = ColorHelper.FromArgb(255, 91, 108, 124);
+        titleBar.InactiveBackgroundColor = ColorHelper.FromArgb(255, 248, 248, 248);
+        titleBar.InactiveForegroundColor = ColorHelper.FromArgb(255, 122, 126, 135);
     }
 }

@@ -150,6 +150,10 @@ def _to_pb_conv2d_request_payload(payload) -> runtime_pb2.Conv2dRequestPayload:
         kernel_size=payload.kernel_size,
         padding=payload.padding,
         stride=payload.stride,
+        client_response_mode=payload.client_response_mode,
+        stats_max_samples=payload.stats_max_samples,
+        upload_size_bytes=getattr(payload, "upload_size_bytes", 0),
+        upload_checksum=getattr(payload, "upload_checksum", ""),
     )
 
 
@@ -163,6 +167,10 @@ def _from_pb_conv2d_request_payload(payload: runtime_pb2.Conv2dRequestPayload):
         kernel_size=payload.kernel_size,
         padding=payload.padding,
         stride=payload.stride,
+        client_response_mode=payload.client_response_mode,
+        stats_max_samples=payload.stats_max_samples,
+        upload_size_bytes=payload.upload_size_bytes,
+        upload_checksum=payload.upload_checksum,
     )
 
 
@@ -186,6 +194,10 @@ def _to_pb_conv2d_response_payload(payload) -> runtime_pb2.Conv2dResponsePayload
         output_length=payload.output_length,
         output_vector=payload.output_vector,
         result_artifact_id=payload.result_artifact_id,
+        stats_element_count=payload.stats_element_count,
+        stats_sum=payload.stats_sum,
+        stats_sum_squares=payload.stats_sum_squares,
+        stats_samples=list(payload.stats_samples),
     )
 
 
@@ -195,6 +207,10 @@ def _from_pb_conv2d_response_payload(payload: runtime_pb2.Conv2dResponsePayload)
         output_length=payload.output_length,
         output_vector=payload.output_vector,
         result_artifact_id=payload.result_artifact_id,
+        stats_element_count=payload.stats_element_count,
+        stats_sum=payload.stats_sum,
+        stats_sum_squares=payload.stats_sum_squares,
+        stats_samples=tuple(payload.stats_samples),
     )
 
 
@@ -292,6 +308,29 @@ def _from_pb_conv2d_result_payload(payload: runtime_pb2.Conv2dResultPayload):
     )
 
 
+def _from_pb_worker_timing(payload: runtime_pb2.WorkerTiming):
+    runtime = _runtime()
+    return runtime.WorkerTiming(
+        node_id=payload.node_id,
+        task_id=payload.task_id,
+        slice=payload.slice,
+        wall_ms=payload.wall_ms,
+        artifact_fetch_ms=payload.artifact_fetch_ms,
+        computation_ms=payload.computation_ms,
+        peripheral_ms=payload.peripheral_ms,
+    )
+
+
+def _from_pb_response_timing(payload: runtime_pb2.ResponseTiming):
+    runtime = _runtime()
+    return runtime.ResponseTiming(
+        dispatch_ms=payload.dispatch_ms,
+        task_window_ms=payload.task_window_ms,
+        aggregate_ms=payload.aggregate_ms,
+        workers=tuple(_from_pb_worker_timing(worker) for worker in payload.workers),
+    )
+
+
 def encode_envelope(message) -> bytes:
     """Serialize a runtime message with official protobuf codegen."""
 
@@ -351,6 +390,10 @@ def encode_envelope(message) -> bytes:
         envelope.client_request_ok.size = message.client_request_ok.size
         envelope.client_request_ok.object_id = message.client_request_ok.object_id
         envelope.client_request_ok.accepted_timestamp_ms = message.client_request_ok.accepted_timestamp_ms
+        envelope.client_request_ok.upload_id = message.client_request_ok.upload_id
+        envelope.client_request_ok.download_id = message.client_request_ok.download_id
+        envelope.client_request_ok.data_endpoint_host = message.client_request_ok.data_endpoint_host
+        envelope.client_request_ok.data_endpoint_port = message.client_request_ok.data_endpoint_port
     elif message.kind == runtime.MessageKind.CLIENT_REQUEST:
         if message.client_request is None:
             raise ValueError("CLIENT_REQUEST envelope missing payload")
@@ -559,6 +602,10 @@ def parse_envelope(payload: bytes):
             size=envelope_pb.client_request_ok.size,
             object_id=envelope_pb.client_request_ok.object_id,
             accepted_timestamp_ms=envelope_pb.client_request_ok.accepted_timestamp_ms,
+            upload_id=envelope_pb.client_request_ok.upload_id,
+            download_id=envelope_pb.client_request_ok.download_id,
+            data_endpoint_host=envelope_pb.client_request_ok.data_endpoint_host,
+            data_endpoint_port=envelope_pb.client_request_ok.data_endpoint_port,
         )
     if envelope_pb.HasField("client_request"):
         request_payload = None
@@ -610,6 +657,11 @@ def parse_envelope(payload: bytes):
             result_artifact=(
                 _from_pb_artifact_descriptor(envelope_pb.client_response.result_artifact)
                 if envelope_pb.client_response.HasField("result_artifact")
+                else None
+            ),
+            timing=(
+                _from_pb_response_timing(envelope_pb.client_response.timing)
+                if envelope_pb.client_response.HasField("timing")
                 else None
             ),
         )

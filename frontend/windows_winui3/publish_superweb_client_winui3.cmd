@@ -25,8 +25,8 @@ if not exist "%NATIVE_DLL%" (
   set "CMAKE_EXE=cmake"
   where cmake >nul 2>&1
   if errorlevel 1 (
-    if exist "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" (
-      set "CMAKE_EXE=C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+    if exist "%ProgramFiles(x86)%\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" (
+      set "CMAKE_EXE=%ProgramFiles(x86)%\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
     ) else (
       echo CMake was not found in PATH, and the Visual Studio CMake fallback path is unavailable.
       echo Build backend\windows_native\ manually or install CMake, then try again.
@@ -90,7 +90,7 @@ if errorlevel 1 (
 ) > "%DIST_ROOT%\README.txt"
 
 if exist "%TEMP_ZIP%" del /f /q "%TEMP_ZIP%"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Compress-Archive -Path 'C:\Users\dongm\ee451\Client\%DIST_APP%','C:\Users\dongm\ee451\Client\%DIST_ROOT%\start_superweb_client_winui3.cmd','C:\Users\dongm\ee451\Client\%DIST_ROOT%\README.txt' -DestinationPath '%TEMP_ZIP%' -CompressionLevel Optimal -Force"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Compress-Archive -Path '%DIST_APP%','%DIST_ROOT%\start_superweb_client_winui3.cmd','%DIST_ROOT%\README.txt' -DestinationPath '%TEMP_ZIP%' -CompressionLevel Optimal -Force"
 if errorlevel 1 (
   echo.
   echo Packaging the portable ZIP failed.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -66,6 +67,7 @@ class InteractiveClientTests(unittest.TestCase):
 
         with (
             mock.patch("superweb_client.interactive._prompt_size", return_value="mid"),
+            mock.patch("superweb_client.interactive._prompt_yes_no", return_value=True),
             mock.patch("superweb_client.interactive._prompt_optional", return_value="") as prompt_optional_mock,
             mock.patch(
                 "superweb_client.interactive._request_id_from_clock",
@@ -172,7 +174,7 @@ class InteractiveClientTests(unittest.TestCase):
             request_accept_latency_ms=14,
             client_elapsed_ms=58,
             transmission_overhead_ms=16,
-            saved_output_path=Path("C:/tmp/result.bin"),
+            saved_output_path=Path("result.bin"),
             artifact_downloaded=True,
         )
 
@@ -190,6 +192,56 @@ class InteractiveClientTests(unittest.TestCase):
             )
         )
         self.assertFalse(any("output_bytes=" in line for line in printed_lines))
+
+    @mock.patch("builtins.print")
+    def test_print_response_prints_checksum_for_artifact_backed_result(self, print_mock: mock.Mock) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            artifact_path = Path(tmp) / "out.bin"
+            artifact_path.write_bytes(b"payload")
+
+            response = ClientResponse(
+                request_id="req-1",
+                method="conv2d",
+                size="large",
+                object_id="conv2d/demo/large",
+                stream_id="",
+                timestamp_ms=0,
+                status_code=200,
+                error_message="",
+                worker_count=1,
+                client_count=1,
+                client_id="client-1",
+                iteration_count=1,
+                task_id="task-1",
+                elapsed_ms=42,
+                result_artifact=ArtifactDescriptor(
+                    artifact_id="artifact-1",
+                    content_type="application/octet-stream",
+                    size_bytes=artifact_path.stat().st_size,
+                    checksum="expected-checksum",
+                    producer_node_id="main-node",
+                    transfer_host="127.0.0.1",
+                    transfer_port=52021,
+                    chunk_size=262144,
+                    ready=True,
+                ),
+            )
+            result = RequestResult(
+                response=response,
+                output_values=[],
+                output_bytes=b"",
+                saved_output_path=artifact_path,
+                artifact_path=artifact_path,
+                artifact_downloaded=True,
+                artifact_checksum="expected-checksum",
+            )
+
+            interactive._print_response(result, preview_count=4)
+
+        printed_lines = [" ".join(str(item) for item in call.args) for call in print_mock.call_args_list]
+        checksum_line = next((line for line in printed_lines if line.startswith("checksum=")), "")
+        self.assertEqual(checksum_line, "checksum=expected-checksum")
+        self.assertFalse(any(line.startswith("output_preview=") for line in printed_lines))
 
 
 if __name__ == "__main__":

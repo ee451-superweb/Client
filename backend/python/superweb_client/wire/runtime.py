@@ -141,6 +141,11 @@ class ClientRequestOk:
     size: str
     object_id: str
     accepted_timestamp_ms: int
+    # Data-plane handshake fields assigned by main; empty means inline-only.
+    upload_id: str = ""
+    download_id: str = ""
+    data_endpoint_host: str = ""
+    data_endpoint_port: int = 0
 
 
 @dataclass(slots=True)
@@ -162,6 +167,10 @@ class Conv2dRequestPayload:
     kernel_size: int = 0
     padding: int = 0
     stride: int = 1
+    client_response_mode: int = 0
+    stats_max_samples: int = 0
+    upload_size_bytes: int = 0
+    upload_checksum: str = ""
 
 
 @dataclass(slots=True)
@@ -205,6 +214,10 @@ class Conv2dResponsePayload:
     output_length: int = 0
     output_vector: bytes = b""
     result_artifact_id: str = ""
+    stats_element_count: int = 0
+    stats_sum: float = 0.0
+    stats_sum_squares: float = 0.0
+    stats_samples: tuple[float, ...] = ()
 
 
 @dataclass(slots=True)
@@ -363,6 +376,29 @@ class ClientRequest:
 
 
 @dataclass(slots=True)
+class WorkerTiming:
+    """Per-worker timing breakdown observed by the main node plus self-reported compute split."""
+
+    node_id: str = ""
+    task_id: str = ""
+    slice: str = ""
+    wall_ms: int = 0
+    artifact_fetch_ms: int = 0
+    computation_ms: int = 0
+    peripheral_ms: int = 0
+
+
+@dataclass(slots=True)
+class ResponseTiming:
+    """Stage-by-stage timing breakdown for one client response."""
+
+    dispatch_ms: int = 0
+    task_window_ms: int = 0
+    aggregate_ms: int = 0
+    workers: tuple[WorkerTiming, ...] = ()
+
+
+@dataclass(slots=True)
 class ClientResponse:
     """Main-node response sent back to a client with a typed method payload."""
 
@@ -382,6 +418,7 @@ class ClientResponse:
     elapsed_ms: int = 0
     response_payload: GemvResponsePayload | Conv2dResponsePayload | None = None
     result_artifact: ArtifactDescriptor | None = None
+    timing: ResponseTiming | None = None
     output_length: InitVar[int] = 0
     output_vector: InitVar[bytes] = b""
     result_artifact_id: InitVar[str] = ""
@@ -1017,6 +1054,10 @@ def build_client_request_ok(
     size: str = "",
     object_id: str,
     accepted_timestamp_ms: int | None = None,
+    upload_id: str = "",
+    download_id: str = "",
+    data_endpoint_host: str = "",
+    data_endpoint_port: int = 0,
 ) -> RuntimeEnvelope:
     """Create one main-node acknowledgement carrying the assigned task id."""
 
@@ -1031,6 +1072,10 @@ def build_client_request_ok(
             size=size,
             object_id=object_id,
             accepted_timestamp_ms=accepted_timestamp_ms,
+            upload_id=upload_id,
+            download_id=download_id,
+            data_endpoint_host=data_endpoint_host,
+            data_endpoint_port=data_endpoint_port,
         ),
     )
 

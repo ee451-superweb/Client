@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import socket
 import struct
 import time
@@ -17,6 +18,9 @@ from .constants import (
 )
 from .types import DiscoveryResult
 from .wire.discovery import build_discover_message, parse_announce_message
+
+
+logger = logging.getLogger(__name__)
 
 
 def create_udp_socket(*, reuse_addr: bool = True, reuse_port: bool = False) -> socket.socket:
@@ -177,16 +181,42 @@ def discover_main_node(
                 multicast_ttl=multicast_ttl,
                 discovery_timeout=discovery_timeout,
             )
+            logger.debug(
+                "discovery attempt %s/%s sending DISCOVER to %s:%s",
+                attempt,
+                discovery_attempts,
+                multicast_group,
+                udp_port,
+            )
             send_discover(sock, multicast_group=multicast_group, udp_port=udp_port, node_name=node_name)
             result = recv_announce(sock, buffer_size=buffer_size)
             if result.success:
+                logger.info(
+                    "discovery attempt %s/%s succeeded peer=%s:%s",
+                    attempt,
+                    discovery_attempts,
+                    result.peer_address,
+                    result.peer_port,
+                )
                 return result
+            logger.warning(
+                "discovery attempt %s/%s failed: %s",
+                attempt,
+                discovery_attempts,
+                result.message,
+            )
             last_result = DiscoveryResult(
                 success=False,
                 source="mdns",
                 message=f"Discovery attempt {attempt}/{discovery_attempts} failed: {result.message}",
             )
         except OSError as exc:
+            logger.warning(
+                "discovery attempt %s/%s raised socket error: %s",
+                attempt,
+                discovery_attempts,
+                exc,
+            )
             last_result = DiscoveryResult(
                 success=False,
                 source="mdns",

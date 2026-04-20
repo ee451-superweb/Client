@@ -36,6 +36,7 @@ float float32_from_word(std::uint32_t word) {
 
 bool generate_default_vector(
     std::uint64_t seed,
+    std::uint32_t vector_length,
     std::vector<float>* output,
     char* error_message,
     std::uint32_t error_message_capacity) {
@@ -44,9 +45,15 @@ bool generate_default_vector(
         return false;
     }
 
+    const std::uint32_t resolved_length = vector_length == 0U ? kDefaultVectorLength : vector_length;
+    if (resolved_length == 0U) {
+        set_error(error_message, error_message_capacity, "vector length must be positive");
+        return false;
+    }
+
     output->clear();
-    output->reserve(kDefaultVectorLength);
-    for (std::uint64_t index = 0; index < kDefaultVectorLength; ++index) {
+    output->reserve(resolved_length);
+    for (std::uint64_t index = 0; index < resolved_length; ++index) {
         output->push_back(float32_from_word(float32_word_from_value(splitmix64_value(index, seed))));
     }
     return true;

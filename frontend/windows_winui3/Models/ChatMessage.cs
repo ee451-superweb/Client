@@ -22,4 +22,22 @@ public sealed class ChatMessage
     public Brush BubbleBorder { get; set; } = new SolidColorBrush(Microsoft.UI.Colors.LightGray);
 
     public Brush Foreground { get; set; } = new SolidColorBrush(Microsoft.UI.Colors.Black);
+
+    public string ActionText { get; set; } = string.Empty;
+
+    public string ActionTargetPath { get; set; } = string.Empty;
+
+    public Visibility ActionVisibility { get; set; } = Visibility.Collapsed;
+
+    public int AvatarColumnIndex { get; set; }
+
+    public string AvatarText { get; set; } = string.Empty;
+
+    public Brush AvatarBackground { get; set; } = new SolidColorBrush(Microsoft.UI.Colors.LightGray);
+
+    public Brush AvatarForeground { get; set; } = new SolidColorBrush(Microsoft.UI.Colors.White);
+
+    public Visibility AvatarVisibility { get; set; } = Visibility.Visible;
+
+    public Visibility HeaderVisibility { get; set; } = Visibility.Visible;
 }

@@ -24,7 +24,12 @@ if not exist ".venv\Scripts\python.exe" (
   exit /b 1
 )
 
-".venv\Scripts\python.exe" frontend\windows_terminal\terminal_client.py
+set "VERBOSE_ARG="
+set /p VERBOSE_CHOICE="Enable verbose logging for this session? (writes Client\logs\windows-terminal-*.txt) [y/N]: "
+if /I "%VERBOSE_CHOICE%"=="y" set "VERBOSE_ARG=--verbose"
+if /I "%VERBOSE_CHOICE%"=="yes" set "VERBOSE_ARG=--verbose"
+
+".venv\Scripts\python.exe" frontend\windows_terminal\terminal_client.py %VERBOSE_ARG%
 
 set EXIT_CODE=%ERRORLEVEL%
 if not "%EXIT_CODE%"=="0" (
