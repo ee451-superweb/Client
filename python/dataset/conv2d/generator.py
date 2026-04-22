@@ -7,7 +7,7 @@ with counter starting at zero, byte-identical to the cluster's
 
 from __future__ import annotations
 
-from ...float32_codec import unpack_float32_bytes
+from core.float32_codec import unpack_float32_bytes
 from ..splitmix import float32_chunk_from_counter
 from .spec import Conv2dSpec, DEFAULT_WEIGHT_SEED, build_conv2d_spec
 

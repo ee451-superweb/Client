@@ -12,11 +12,7 @@ PYTHON_ROOT = Path(__file__).resolve().parents[1]
 if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 
-from client_bootstrap import ensure_python_backend_on_syspath  # noqa: E402
-
-ensure_python_backend_on_syspath()
-
-from superweb_client.constants import (  # noqa: E402
+from core.constants import (  # noqa: E402
     DEFAULT_BUFFER_SIZE,
     DEFAULT_DISCOVERY_ATTEMPTS,
     DEFAULT_DISCOVERY_PORT,
@@ -28,9 +24,9 @@ from superweb_client.constants import (  # noqa: E402
     DEFAULT_TCP_PORT,
     STATUS_OK,
 )
-from superweb_client.logging_setup import configure_logging, current_log_path, get_logger  # noqa: E402
-from superweb_client.session import connect_session, resolve_main_node_endpoint  # noqa: E402
-from superweb_client.dataset.gemv import (  # noqa: E402
+from core.logging_setup import configure_logging, current_log_path, get_logger  # noqa: E402
+from session.session import connect_session, resolve_main_node_endpoint  # noqa: E402
+from dataset.gemv import (  # noqa: E402
     DEFAULT_VECTOR_LENGTH,
     DEFAULT_VECTOR_SEED,
     generate_default_request_vector_values,

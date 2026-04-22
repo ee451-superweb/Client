@@ -23,16 +23,12 @@ PYTHON_ROOT = Path(__file__).resolve().parents[1]
 if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 
-from client_bootstrap import ensure_python_backend_on_syspath  # noqa: E402
-
-ensure_python_backend_on_syspath()
-
-from superweb_client.session import _Conv2dUploadCoordinator  # noqa: E402
-from superweb_client.transport.large_data_transfer import (  # noqa: E402
+from session.session import _Conv2dUploadCoordinator  # noqa: E402
+from transport.large_data_transfer import (  # noqa: E402
     deliver_bytes,
     fetch_download_over_socket,
 )
-from superweb_client.wire.data_plane_message import (  # noqa: E402
+from wire.data_plane import (  # noqa: E402
     CHUNK_HEADER,
     DELIVER_HEADER,
     DOWNLOAD_REQUEST_HEADER,

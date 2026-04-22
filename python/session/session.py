@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from .constants import (
+from core.constants import (
     CONV2D_DEFAULT_STATS_MAX_SAMPLES,
     DEFAULT_CLIENT_NAME,
     DEFAULT_ARTIFACT_TRANSFER_TIMEOUT,
@@ -28,17 +28,17 @@ from .constants import (
     STATUS_OK,
     WORKLOAD_SIZE_LARGE,
 )
-from .discovery import discover_main_node
-from .float32_codec import pack_float32_values, unpack_float32_bytes
-from .transport.large_data_transfer import (
+from core.float32_codec import pack_float32_values, unpack_float32_bytes
+from discovery.mdns import discover_main_node
+from transport.large_data_transfer import (
     deliver_bytes,
     fetch_artifact_to_file,
     fetch_download_over_socket,
     open_data_plane_socket,
 )
-from .dataset.conv2d import build_conv2d_spec, generate_default_weight_bytes
-from .dataset.gemv import normalize_request_size, vector_length_for_size
-from .wire.runtime import (
+from dataset.conv2d import build_conv2d_spec, generate_default_weight_bytes
+from dataset.gemv import normalize_request_size, vector_length_for_size
+from wire.runtime import (
     ClientResponse,
     GemvRequestPayload,
     MessageKind,

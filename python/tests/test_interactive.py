@@ -12,21 +12,17 @@ PYTHON_ROOT = Path(__file__).resolve().parents[1]
 if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 
-from client_bootstrap import ensure_python_backend_on_syspath  # noqa: E402
-
-ensure_python_backend_on_syspath()
-
-from superweb_client import interactive  # noqa: E402
-from superweb_client.constants import METHOD_FREE_CONTENT  # noqa: E402
-from superweb_client.session import RequestResult  # noqa: E402
-from superweb_client.wire.control_plane_message import ArtifactDescriptor  # noqa: E402
-from superweb_client.wire.runtime import ClientResponse  # noqa: E402
+from session import driver as interactive  # noqa: E402
+from core.constants import METHOD_FREE_CONTENT  # noqa: E402
+from session.session import RequestResult  # noqa: E402
+from wire.control_plane import ArtifactDescriptor  # noqa: E402
+from wire.runtime import ClientResponse  # noqa: E402
 
 
 class InteractiveClientTests(unittest.TestCase):
     def test_auto_conv2d_download_name_keeps_required_size_suffix(self) -> None:
         with mock.patch(
-            "superweb_client.interactive._request_id_from_clock",
+            "session.driver._request_id_from_clock",
             return_value="conv2-abc",
         ):
             small_download_name = interactive._auto_conv2d_download_name("small")
@@ -66,14 +62,14 @@ class InteractiveClientTests(unittest.TestCase):
         )
 
         with (
-            mock.patch("superweb_client.interactive._prompt_size", return_value="mid"),
-            mock.patch("superweb_client.interactive._prompt_yes_no", return_value=True),
-            mock.patch("superweb_client.interactive._prompt_optional", return_value="") as prompt_optional_mock,
+            mock.patch("session.driver._prompt_size", return_value="mid"),
+            mock.patch("session.driver._prompt_yes_no", return_value=True),
+            mock.patch("session.driver._prompt_optional", return_value="") as prompt_optional_mock,
             mock.patch(
-                "superweb_client.interactive._request_id_from_clock",
+                "session.driver._request_id_from_clock",
                 side_effect=["conv2-1", "conv2-2"],
             ),
-            mock.patch("superweb_client.interactive._print_response"),
+            mock.patch("session.driver._print_response"),
             mock.patch("builtins.print"),
         ):
             interactive._send_conv2d_request(session, args)
@@ -120,8 +116,8 @@ class InteractiveClientTests(unittest.TestCase):
 
         with (
             mock.patch("builtins.input", return_value="hello cluster") as input_mock,
-            mock.patch("superweb_client.interactive._request_id_from_clock", return_value="text-1"),
-            mock.patch("superweb_client.interactive._print_response"),
+            mock.patch("session.driver._request_id_from_clock", return_value="text-1"),
+            mock.patch("session.driver._print_response"),
             mock.patch("builtins.print"),
         ):
             interactive._send_free_content(session, args)

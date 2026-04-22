@@ -16,12 +16,8 @@ PYTHON_ROOT = Path(__file__).resolve().parents[1]
 if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 
-from client_bootstrap import ensure_python_backend_on_syspath  # noqa: E402
-
-ensure_python_backend_on_syspath()
-
-from superweb_client.interactive import run_interactive_client  # noqa: E402
-from superweb_client.logging_setup import configure_logging  # noqa: E402
+from session.driver import run_interactive_client  # noqa: E402
+from core.logging_setup import configure_logging  # noqa: E402
 
 
 def _platform_role() -> str:

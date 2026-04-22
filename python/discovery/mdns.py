@@ -7,7 +7,7 @@ import socket
 import struct
 import time
 
-from .constants import (
+from core.constants import (
     DEFAULT_BUFFER_SIZE,
     DEFAULT_DISCOVERY_ATTEMPTS,
     DEFAULT_DISCOVERY_PORT,
@@ -16,8 +16,8 @@ from .constants import (
     DEFAULT_MULTICAST_GROUP,
     DEFAULT_MULTICAST_TTL,
 )
-from .types import DiscoveryResult
-from .wire.discovery import build_discover_message, parse_announce_message
+from core.types import DiscoveryResult
+from wire.discovery_protocol import build_discover_message, parse_announce_message
 
 
 logger = logging.getLogger(__name__)

@@ -21,17 +21,22 @@ Client/
 │   └── superweb_cluster_runtime.proto
 ├── assets/
 │   └── branding/
-├── python/
-│   ├── client_bootstrap.py
+├── python/                    # split by domain at the top level
+│   ├── bootstrap.py
 │   ├── setup.py
 │   ├── requirements.txt
-│   ├── superweb_client/
-│   ├── tests/
-│   ├── terminal/
+│   ├── core/                  # constants, logging, tracing, types, codec
+│   ├── wire/                  # protocol framing + protobuf, control/data plane
+│   ├── transport/             # bulk-byte data plane
+│   ├── discovery/             # mDNS main-node lookup
+│   ├── dataset/               # deterministic gemv/conv2d generators
+│   ├── session/               # client lifecycle + interactive driver loop
+│   ├── terminal/              # launchers
 │   │   ├── interactive.py     # cross-platform interactive launcher
 │   │   ├── oneshot.py         # one-shot CLI request
 │   │   ├── firewall.py        # Windows-only mDNS firewall guard
 │   │   └── start_windows.cmd  # Windows convenience launcher
+│   ├── tests/
 │   ├── download/              # Python-end runtime artifacts (gitignored)
 │   └── logs/                  # Python-end runtime logs (gitignored)
 ├── windows_native/

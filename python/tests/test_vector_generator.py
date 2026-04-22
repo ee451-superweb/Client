@@ -10,11 +10,7 @@ PYTHON_ROOT = Path(__file__).resolve().parents[1]
 if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 
-from client_bootstrap import ensure_python_backend_on_syspath  # noqa: E402
-
-ensure_python_backend_on_syspath()
-
-from superweb_client.dataset.gemv import (  # noqa: E402
+from dataset.gemv import (  # noqa: E402
     DEFAULT_VECTOR_LENGTH,
     DEFAULT_VECTOR_SEED,
     SMALL_VECTOR_LENGTH,

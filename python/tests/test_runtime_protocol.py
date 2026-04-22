@@ -11,19 +11,15 @@ PYTHON_ROOT = Path(__file__).resolve().parents[1]
 if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 
-from client_bootstrap import ensure_python_backend_on_syspath  # noqa: E402
-
-ensure_python_backend_on_syspath()
-
-from superweb_client.constants import (  # noqa: E402
+from core.constants import (  # noqa: E402
     METHOD_GEMV,
     METHOD_FREE_CONTENT,
     METHOD_CONV2D,
     SUPERWEB_CLIENT_NAME,
 )
-from superweb_client.wire.control_plane_message import ArtifactDescriptor  # noqa: E402
-from superweb_client.dataset.gemv import build_request_vector_spec, generate_default_request_vector_bytes  # noqa: E402
-from superweb_client.wire.runtime import (  # noqa: E402
+from wire.control_plane import ArtifactDescriptor  # noqa: E402
+from dataset.gemv import build_request_vector_spec, generate_default_request_vector_bytes  # noqa: E402
+from wire.runtime import (  # noqa: E402
     MessageKind,
     GemvRequestPayload,
     Conv2dRequestPayload,

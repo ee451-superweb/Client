@@ -8,8 +8,8 @@ import os
 import socket
 from pathlib import Path
 
-from superweb_client.wire.control_plane_message import ArtifactDescriptor
-from superweb_client.wire.data_plane_message import (
+from wire.control_plane import ArtifactDescriptor
+from wire.data_plane import (
     CHUNK_HEADER,
     END_HEADER,
     ERROR_HEADER,

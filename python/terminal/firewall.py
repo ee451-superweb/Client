@@ -10,8 +10,8 @@ from __future__ import annotations
 import subprocess
 from dataclasses import dataclass
 
-from superweb_client.constants import DEFAULT_DATA_PLANE_PORT, DEFAULT_DISCOVERY_PORT
-from superweb_client.logging_setup import get_logger
+from core.constants import DEFAULT_DATA_PLANE_PORT, DEFAULT_DISCOVERY_PORT
+from core.logging_setup import get_logger
 
 
 logger = get_logger("terminal.firewall")

@@ -15,19 +15,15 @@ PYTHON_ROOT = Path(__file__).resolve().parents[1]
 if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 
-from client_bootstrap import ensure_python_backend_on_syspath  # noqa: E402
-
-ensure_python_backend_on_syspath()
-
-from superweb_client.constants import (  # noqa: E402
+from core.constants import (  # noqa: E402
     DEFAULT_DOWNLOAD_DIR,
     METHOD_FREE_CONTENT,
     METHOD_GEMV,
     METHOD_CONV2D,
 )
-from superweb_client.session import SuperWebClientSession  # noqa: E402
-from superweb_client.wire.control_plane_message import ArtifactDescriptor  # noqa: E402
-from superweb_client.wire.runtime import (  # noqa: E402
+from session.session import SuperWebClientSession  # noqa: E402
+from wire.control_plane import ArtifactDescriptor  # noqa: E402
+from wire.runtime import (  # noqa: E402
     ClientResponse,
     Conv2dRequestPayload,
     MessageKind,
@@ -155,7 +151,7 @@ class SessionPersistenceTests(unittest.TestCase):
                     ),
                 )
 
-                with patch("superweb_client.session.fetch_artifact_to_file") as fetch_mock:
+                with patch("session.session.fetch_artifact_to_file") as fetch_mock:
                     def _write_artifact(_, destination_path: Path, *, timeout: float) -> tuple[Path, str]:
                         destination_path.write_bytes(b"artifact")
                         return destination_path, "mock-checksum"
@@ -210,7 +206,7 @@ class SessionPersistenceTests(unittest.TestCase):
                     ),
                 )
 
-                with patch("superweb_client.session.fetch_artifact_to_file") as fetch_mock:
+                with patch("session.session.fetch_artifact_to_file") as fetch_mock:
                     def _write_artifact(_, destination_path: Path, *, timeout: float) -> tuple[Path, str]:
                         destination_path.write_bytes(b"artifact")
                         return destination_path, "mock-checksum"
@@ -258,7 +254,7 @@ class SessionPersistenceTests(unittest.TestCase):
                 ),
                 patch.object(session, "_wait_for", return_value=response),
                 patch.object(session, "_materialize_response_output", return_value=(b"", None, None, False, "")),
-                patch("superweb_client.session.time.monotonic", side_effect=[10.0, 10.125, 15.625]),
+                patch("session.session.time.monotonic", side_effect=[10.0, 10.125, 15.625]),
             ):
                 result = session.request_payload(
                     client_name="client-1",
@@ -486,8 +482,8 @@ class SessionPersistenceTests(unittest.TestCase):
             self.assertFalse(joiner.is_alive())
             self.assertEqual(join_response["response"].client_id, "client-1")
 
-            with patch("superweb_client.session.DEFAULT_CLIENT_INFO_INTERVAL", 0.05), patch(
-                "superweb_client.session.DEFAULT_CLIENT_INFO_FAILURE_LIMIT",
+            with patch("session.session.DEFAULT_CLIENT_INFO_INTERVAL", 0.05), patch(
+                "session.session.DEFAULT_CLIENT_INFO_FAILURE_LIMIT",
                 2,
             ):
                 failure: dict[str, Exception] = {}

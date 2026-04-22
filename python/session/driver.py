@@ -1,4 +1,4 @@
-"""Shared interactive terminal client used by Windows and Termux launchers."""
+"""High-level interactive driver loop shared by every terminal launcher."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import argparse
 import itertools
 import logging
 
-from .constants import (
+from core.constants import (
     CONV2D_CLIENT_RESPONSE_FULL,
     CONV2D_CLIENT_RESPONSE_STATS_ONLY,
     CONV2D_DEFAULT_STATS_MAX_SAMPLES,
@@ -25,15 +25,15 @@ from .constants import (
     METHOD_CONV2D,
     WORKLOAD_SIZE_LARGE,
 )
-from .logging_setup import configure_logging, current_log_path
+from core.logging_setup import configure_logging, current_log_path
 from .session import RequestResult, SuperWebClientSession, connect_session, resolve_main_node_endpoint
-from .dataset.gemv import (
+from dataset.gemv import (
     DEFAULT_VECTOR_SEED,
     generate_default_request_vector_values,
     normalize_request_size,
     vector_length_for_size,
 )
-from .wire.discovery import normalize_manual_address
+from wire.discovery_protocol import normalize_manual_address
 
 
 logger = logging.getLogger(__name__)

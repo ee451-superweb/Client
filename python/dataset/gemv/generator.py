@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...float32_codec import unpack_float32_bytes
+from core.float32_codec import unpack_float32_bytes
 from ..splitmix import float32_chunk_from_counter
 from .spec import DEFAULT_VECTOR_SEED, RequestVectorSpec, build_request_vector_spec
 

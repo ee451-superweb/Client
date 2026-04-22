@@ -2,7 +2,7 @@
 
 The client package mirrors the cluster's ``trace_function`` decorator shape so
 protocol helpers that come from the cluster side stay structurally aligned.
-When logging has been configured (see ``superweb_client.logging_setup``) each
+When logging has been configured (see ``core.logging_setup``) each
 wrapped call emits one ``[TRACE] Entering ...`` line on the shared logger.
 If logging has not been configured yet the decorator stays silent so early
 bootstrap code never leaks half-formatted audit lines onto stdout.

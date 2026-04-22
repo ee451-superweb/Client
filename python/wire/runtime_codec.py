@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from superweb_client.types import (
+from core.types import (
     ComputeHardwarePerformance,
     ComputePerformanceSummary,
     HardwareProfile,
     MethodPerformanceSummary,
 )
-from superweb_client.wire.control_plane_message import ArtifactDescriptor
-from superweb_client.wire.proto import superweb_cluster_runtime_pb2 as runtime_pb2
+from wire.control_plane import ArtifactDescriptor
+from wire.proto import superweb_cluster_runtime_pb2 as runtime_pb2
 
 
 def _runtime():
-    from superweb_client.wire import runtime as runtime_messages
+    from wire import runtime as runtime_messages
 
     return runtime_messages
 

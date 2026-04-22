@@ -10,12 +10,8 @@ PYTHON_ROOT = Path(__file__).resolve().parents[1]
 if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 
-from client_bootstrap import ensure_python_backend_on_syspath  # noqa: E402
-
-ensure_python_backend_on_syspath()
-
-from superweb_client.constants import DEFAULT_TCP_PORT, MAIN_NODE_NAME, MDNS_SERVICE_TYPE  # noqa: E402
-from superweb_client.wire.discovery import (  # noqa: E402
+from core.constants import DEFAULT_TCP_PORT, MAIN_NODE_NAME, MDNS_SERVICE_TYPE  # noqa: E402
+from wire.discovery_protocol import (  # noqa: E402
     build_announce_message,
     build_discover_message,
     describe_discovery_message,

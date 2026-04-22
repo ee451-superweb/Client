@@ -16,11 +16,7 @@ PYTHON_ROOT = Path(__file__).resolve().parents[1]
 if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 
-from client_bootstrap import ensure_python_backend_on_syspath  # noqa: E402
-
-ensure_python_backend_on_syspath()
-
-from superweb_client.dataset.conv2d import (  # noqa: E402
+from dataset.conv2d import (  # noqa: E402
     DEFAULT_WEIGHT_SEED,
     LARGE_CIN,
     LARGE_COUT,
@@ -38,7 +34,7 @@ from superweb_client.dataset.conv2d import (  # noqa: E402
     get_mid_conv2d_spec,
     get_small_conv2d_spec,
 )
-from superweb_client.dataset.splitmix import float32_chunk_from_counter  # noqa: E402
+from dataset.splitmix import float32_chunk_from_counter  # noqa: E402
 
 
 class Conv2dWeightSpecTests(unittest.TestCase):

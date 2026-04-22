@@ -8,8 +8,8 @@ import struct
 import time
 from dataclasses import InitVar, dataclass
 
-from superweb_client.types import ComputeHardwarePerformance, ComputePerformanceSummary, HardwareProfile, MethodPerformanceSummary
-from superweb_client.constants import (
+from core.types import ComputeHardwarePerformance, ComputePerformanceSummary, HardwareProfile, MethodPerformanceSummary
+from core.constants import (
     MAIN_NODE_NAME,
     METHOD_GEMV,
     METHOD_CONV2D,
@@ -31,9 +31,9 @@ from superweb_client.constants import (
     RUNTIME_MSG_WORKER_UPDATE,
     SUPERWEB_CLIENT_NAME,
 )
-from superweb_client.tracing import trace_function
-from superweb_client.wire.control_plane_message import ArtifactDescriptor
-from superweb_client.wire.runtime_codec import encode_envelope, parse_envelope
+from core.tracing import trace_function
+from wire.control_plane import ArtifactDescriptor
+from wire.runtime_codec import encode_envelope, parse_envelope
 
 FRAME_HEADER = struct.Struct("!I")
 

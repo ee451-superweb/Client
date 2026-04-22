@@ -23,14 +23,10 @@ PYTHON_ROOT = CLIENT_ROOT / "python"
 if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 
-from client_bootstrap import ensure_python_backend_on_syspath  # noqa: E402
-
-ensure_python_backend_on_syspath()
-
-from superweb_client.constants import METHOD_CONV2D, METHOD_FREE_CONTENT  # noqa: E402
-from superweb_client.dataset.conv2d import build_conv2d_spec, generate_default_weight_bytes  # noqa: E402
-from superweb_client.wire.control_plane_message import ArtifactDescriptor  # noqa: E402
-from superweb_client.wire.data_plane_message import (  # noqa: E402
+from core.constants import METHOD_CONV2D, METHOD_FREE_CONTENT  # noqa: E402
+from dataset.conv2d import build_conv2d_spec, generate_default_weight_bytes  # noqa: E402
+from wire.control_plane import ArtifactDescriptor  # noqa: E402
+from wire.data_plane import (  # noqa: E402
     CHUNK_HEADER,
     DELIVER_HEADER,
     DOWNLOAD_REQUEST_HEADER,
