@@ -12,6 +12,11 @@ if /I "%~1"=="--debug" (
   set CONFIGURATION=Debug
 )
 
+set STAGE_ROOT=%TEMP%\superweb-client-winui3-%CONFIGURATION%-stage
+set STAGE_APP=%STAGE_ROOT%\app
+set STAGE_START=%STAGE_ROOT%\start_superweb_client_winui3.cmd
+set STAGE_README=%STAGE_ROOT%\README.txt
+
 where dotnet >nul 2>&1
 if errorlevel 1 (
   echo dotnet SDK was not found in PATH.
@@ -51,11 +56,17 @@ if not exist "%NATIVE_DLL%" (
   )
 )
 
-if exist "%DIST_ROOT%" rmdir /s /q "%DIST_ROOT%"
-mkdir "%DIST_ROOT%"
+if exist "%STAGE_ROOT%" rmdir /s /q "%STAGE_ROOT%"
+mkdir "%STAGE_ROOT%"
+if errorlevel 1 (
+  echo Failed to create the temporary staging directory:
+  echo   %STAGE_ROOT%
+  pause
+  exit /b 1
+)
 
 echo Publishing WinUI3 portable folder ^(%CONFIGURATION%^)^...
-dotnet publish frontend\windows_winui3\SuperWebClient.WinUI3.csproj -c %CONFIGURATION% -r win-x64 -p:Platform=x64 -p:SelfContained=false -p:PublishSingleFile=false -o "%DIST_APP%"
+dotnet publish frontend\windows_winui3\SuperWebClient.WinUI3.csproj -c %CONFIGURATION% -r win-x64 -p:Platform=x64 -p:SelfContained=false -p:PublishSingleFile=false -o "%STAGE_APP%"
 if errorlevel 1 (
   echo.
   echo WinUI3 publish failed.
@@ -67,6 +78,11 @@ if errorlevel 1 (
   echo @echo off
   echo setlocal
   echo cd /d "%%~dp0"
+  echo if not exist "%%~dp0app\SuperWebClient.WinUI3.exe" ^(
+  echo   echo Could not find a published SuperWebClient.WinUI3.exe under app\
+  echo   pause
+  echo   exit /b 1
+  echo ^)
   echo net session ^>nul 2^>^&1
   echo if errorlevel 1 ^(
   echo   echo Requesting administrator privileges for Windows Firewall mDNS rules...
@@ -75,7 +91,7 @@ if errorlevel 1 (
   echo ^)
   echo set "MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY=%%~dp0app"
   echo "%%~dp0app\SuperWebClient.WinUI3.exe"
-) > "%DIST_ROOT%\start_superweb_client_winui3.cmd"
+) > "%STAGE_START%"
 
 (
   echo superweb-client WinUI3 portable distribution
@@ -87,17 +103,54 @@ if errorlevel 1 (
   echo Notes:
   echo - This build is framework-dependent to keep the distribution size reasonable.
   echo - The target Windows machine needs the .NET Desktop Runtime and Windows App Runtime that match this build.
-) > "%DIST_ROOT%\README.txt"
+) > "%STAGE_README%"
+
+if not exist "%DIST_ROOT%" mkdir "%DIST_ROOT%"
+if errorlevel 1 (
+  echo Failed to create the distribution directory:
+  echo   %CD%\%DIST_ROOT%
+  pause
+  exit /b 1
+)
 
 if exist "%TEMP_ZIP%" del /f /q "%TEMP_ZIP%"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Compress-Archive -Path '%DIST_APP%','%DIST_ROOT%\start_superweb_client_winui3.cmd','%DIST_ROOT%\README.txt' -DestinationPath '%TEMP_ZIP%' -CompressionLevel Optimal -Force"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Compress-Archive -Path '%STAGE_APP%','%STAGE_START%','%STAGE_README%' -DestinationPath '%TEMP_ZIP%' -CompressionLevel Optimal -Force"
 if errorlevel 1 (
   echo.
   echo Packaging the portable ZIP failed.
   pause
   exit /b 1
 )
+if exist "%DIST_ZIP%" del /f /q "%DIST_ZIP%"
 move /y "%TEMP_ZIP%" "%DIST_ZIP%" >nul
+
+if not exist "%DIST_APP%" mkdir "%DIST_APP%"
+robocopy "%STAGE_APP%" "%DIST_APP%" /MIR /R:2 /W:1 >nul
+if errorlevel 8 (
+  echo.
+  echo The portable ZIP was created, but syncing the app folder into dist\app failed.
+  echo Close any running copies of superweb-client and try again.
+  pause
+  exit /b 1
+)
+
+copy /y "%STAGE_START%" "%DIST_ROOT%\start_superweb_client_winui3.cmd" >nul
+if errorlevel 1 (
+  echo Failed to copy the portable launcher into:
+  echo   %CD%\%DIST_ROOT%
+  pause
+  exit /b 1
+)
+
+copy /y "%STAGE_README%" "%DIST_ROOT%\README.txt" >nul
+if errorlevel 1 (
+  echo Failed to copy the portable README into:
+  echo   %CD%\%DIST_ROOT%
+  pause
+  exit /b 1
+)
+
+if exist "%DIST_ROOT%\app.next" rmdir /s /q "%DIST_ROOT%\app.next" >nul 2>&1
 
 echo.
 echo Portable WinUI3 distribution completed:

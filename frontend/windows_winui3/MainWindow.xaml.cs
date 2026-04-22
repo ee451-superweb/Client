@@ -18,10 +18,17 @@ namespace SuperWebClient.WinUI3;
 
 public sealed partial class MainWindow : Window, INotifyPropertyChanged
 {
+    private enum SidebarMode
+    {
+        Conversations,
+        Contacts,
+    }
+
     private const string GemvMethod = "gemv";
     private const string Conv2dMethod = "conv2d";
     private const string FreeContentMethod = "free_content";
     private const double AutoSendCadenceSeconds = 1.0;
+    private static int _localRequestCounter;
 
     private static readonly nint DpiAwarenessContextUnaware = new(-1);
     private static readonly nint DpiAwarenessContextSystemAware = new(-2);
@@ -34,19 +41,20 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     private readonly DispatcherQueueTimer _autoTimer;
 
     private FirewallRuleScope? _firewallScope;
+    private SidebarMode _sidebarMode = SidebarMode.Conversations;
     private bool _reportedDisplayDiagnostics;
     private ConversationPreview? _activeConversation;
     private string _connectionStatusText = "Not connected to a main node yet. Click the logo on the top-left to open the connection menu.";
     private string _activeConversationTitle = "GEMV";
     private string _activeConversationSubtitle = "32K fixed vector route";
     private string _activeConversationInitials = "GV";
-    private Brush _activeConversationAvatarBackground = new SolidColorBrush(ColorHelper.FromArgb(255, 79, 124, 245));
+    private Brush _activeConversationAvatarBackground = new SolidColorBrush(ColorHelper.FromArgb(255, 102, 103, 171));
     private Brush _activeConversationAvatarForeground = new SolidColorBrush(Colors.White);
-    private string _activeConversationDetailNote = "Open a contact from the address book to automatically start a new conversation for that method.";
+    private string _activeConversationDetailNote = "Open a compute method from the left panel to automatically start a new conversation for that route.";
     private string _clusterHealthText = "Worker / client status and this session's task summary will appear after the client connects.";
     private string _footerStatusText = "Disconnected";
     private string _composerHintText = "Click the primary button to send a fixed 32K vector request.";
-    private string _requestSummaryText = "GEMV conversations send a deterministic 32K vector; the text box only appears under the free-content contact.";
+    private string _requestSummaryText = "GEMV conversations send a deterministic 32K vector; the text box only appears under the free-content method.";
     private string _primaryActionText = "Send 32K vector";
     private string _routeTitleText = "gemv";
     private string _routeDetailText = "size=large · object_id=(auto) · stream_id=(empty)";
@@ -103,6 +111,58 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     public ObservableCollection<ConversationPreview> Conversations { get; } = [];
 
     public ObservableCollection<ContactProfile> Contacts { get; } = [];
+
+    public string SidebarSectionTitle => _sidebarMode == SidebarMode.Conversations
+        ? "Recent conversations"
+        : "Compute Methods";
+
+    public string SidebarSearchPlaceholderText => _sidebarMode == SidebarMode.Conversations
+        ? "Search recent conversations"
+        : "Search compute methods";
+
+    public Visibility ConversationListVisibility => _sidebarMode == SidebarMode.Conversations
+        ? Visibility.Visible
+        : Visibility.Collapsed;
+
+    public Visibility ContactListVisibility => _sidebarMode == SidebarMode.Contacts
+        ? Visibility.Visible
+        : Visibility.Collapsed;
+
+    public Brush ConversationsRailButtonBackground => _sidebarMode == SidebarMode.Conversations
+        ? GetBrush("ToolbarButtonHoverBrush")
+        : GetBrush("ToolbarButtonBrush");
+
+    public Brush ConversationsRailButtonForeground => _sidebarMode == SidebarMode.Conversations
+        ? GetBrush("PrimaryTextBrush")
+        : GetBrush("SecondaryTextBrush");
+
+    public Brush ConversationsRailButtonBorderBrush => _sidebarMode == SidebarMode.Conversations
+        ? GetBrush("BrandBlueBrush")
+        : GetBrush("SearchBorderBrush");
+
+    public Brush ContactsRailButtonBackground => _sidebarMode == SidebarMode.Contacts
+        ? GetBrush("ToolbarButtonHoverBrush")
+        : GetBrush("ToolbarButtonBrush");
+
+    public Brush ContactsRailButtonForeground => _sidebarMode == SidebarMode.Contacts
+        ? GetBrush("PrimaryTextBrush")
+        : GetBrush("SecondaryTextBrush");
+
+    public Brush ContactsRailButtonBorderBrush => _sidebarMode == SidebarMode.Contacts
+        ? GetBrush("BrandBlueBrush")
+        : GetBrush("SearchBorderBrush");
+
+    public Brush ConnectionIndicatorBrush => _backend.IsConnected
+        ? GetBrush("StatusConnectedBrush")
+        : GetBrush("StatusDisconnectedBrush");
+
+    public Brush ConnectionIndicatorBorderBrush => _backend.IsConnected
+        ? GetBrush("StatusConnectedBorderBrush")
+        : GetBrush("StatusDisconnectedBorderBrush");
+
+    public Brush ConnectionIndicatorPanelBrush => _backend.IsConnected
+        ? GetBrush("StatusConnectedPanelBrush")
+        : GetBrush("StatusDisconnectedPanelBrush");
 
     public string ConnectionStatusText
     {
@@ -339,9 +399,9 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             header: "System",
             body: contact.MethodKind switch
             {
-                ContactMethodKind.Gemv => "This is the GEMV contact.\nUse the right pane to switch between small / mid / large matrix sizes, then hit the primary button to send a deterministic vector request.",
-                ContactMethodKind.Conv2d => "This is the Conv2d contact.\nPick a workload size on the right pane and start a new conv2d conversation from here.",
-                _ => "This is the Free Content contact.\nThe cluster currently returns a system overview, handy as a text entry point for the control plane.",
+                ContactMethodKind.Gemv => "This is the GEMV compute method.\nUse the right pane to switch between small / mid / large matrix sizes, then hit the primary button to send a deterministic vector request.",
+                ContactMethodKind.Conv2d => "This is the Conv2d compute method.\nPick a workload size on the right pane and start a new conv2d conversation from here.",
+                _ => "This is the Free Content compute method.\nThe cluster currently returns a system overview, handy as a text entry point for the control plane.",
             },
             meta: DateTime.Now.ToString("HH:mm"),
             avatarText: "SYS",
@@ -356,10 +416,10 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         ActivateConversation(initialConversation);
         AddSystemMessage(
             "The WinUI 3 client is now laid out in three Fluent-Design panes.\n"
-            + "Left: recent conversations and contacts. Middle: chat stream. Right: pinned automation.");
+            + "Left: recent conversations and compute methods. Middle: chat stream. Right: pinned automation.");
         AddSystemMessage(
             "Connect to main node has moved into the top-left logo dropdown.\n"
-            + "GEMV / Conv2d / Free Content in the address book each open their own method-specific conversation.");
+            + "GEMV / Conv2d / Free Content in the compute methods list each open their own method-specific conversation.");
         AddSystemMessage(
             "Auto-send fires every 1 second by default and follows the active conversation's method.\n"
             + "iteration_count means how many times the cluster repeats execution, not how many times the client re-sends.");
@@ -417,6 +477,12 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             $"size={(string.IsNullOrWhiteSpace(conversation.Size) ? "(default)" : conversation.Size)}"
             + $" · object_id={(string.IsNullOrWhiteSpace(conversation.ObjectId) ? "(auto)" : conversation.ObjectId)}"
             + $" · stream_id={(string.IsNullOrWhiteSpace(conversation.StreamId) ? "(empty)" : conversation.StreamId)}";
+        if (conversation.MethodKind == ContactMethodKind.Conv2d)
+        {
+            RouteDetailText += conversation.Conv2dStatsOnly
+                ? $" · response=stats_only · stats_max_samples={conversation.Conv2dStatsMaxSamples}"
+                : $" · response=full · download_name={(string.IsNullOrWhiteSpace(conversation.Conv2dDownloadName) ? "(auto)" : conversation.Conv2dDownloadName)}";
+        }
 
         switch (conversation.MethodKind)
         {
@@ -433,7 +499,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
                 break;
             case ContactMethodKind.Conv2d:
                 ComposerHintText = "Conv2d conversations send requests based on the workload size selected in the right pane.";
-                RequestSummaryText = BuildConv2dRequestSummary(conversation.Size);
+                RequestSummaryText = BuildConv2dRequestSummary(conversation);
                 PrimaryActionText = "Run conv2d";
                 GemvSizeVisibility = Visibility.Collapsed;
                 TextComposerVisibility = Visibility.Collapsed;
@@ -480,6 +546,20 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
                     break;
                 }
             }
+
+            if (Conv2dStatsOnlyToggle is not null && Conv2dStatsOnlyToggle.IsOn != conversation.Conv2dStatsOnly)
+            {
+                Conv2dStatsOnlyToggle.IsOn = conversation.Conv2dStatsOnly;
+            }
+            if (Conv2dDownloadNameTextBox is not null && Conv2dDownloadNameTextBox.Text != conversation.Conv2dDownloadName)
+            {
+                Conv2dDownloadNameTextBox.Text = conversation.Conv2dDownloadName;
+            }
+            if (Conv2dStatsMaxSamplesTextBox is not null && Conv2dStatsMaxSamplesTextBox.Text != conversation.Conv2dStatsMaxSamples)
+            {
+                Conv2dStatsMaxSamplesTextBox.Text = conversation.Conv2dStatsMaxSamples;
+            }
+            UpdateConv2dEditorState(conversation);
         }
 
         if (conversation.MethodKind == ContactMethodKind.Gemv && GemvSizeComboBox is not null)
@@ -494,6 +574,18 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
                     break;
                 }
             }
+        }
+    }
+
+    private void UpdateConv2dEditorState(ConversationPreview conversation)
+    {
+        if (Conv2dDownloadNameTextBox is not null)
+        {
+            Conv2dDownloadNameTextBox.IsEnabled = !conversation.Conv2dStatsOnly;
+        }
+        if (Conv2dStatsMaxSamplesTextBox is not null)
+        {
+            Conv2dStatsMaxSamplesTextBox.IsEnabled = conversation.Conv2dStatsOnly;
         }
     }
 
@@ -525,6 +617,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         _backend.Disconnect();
         ConnectionStatusText = "Not connected to a main node yet. Click the logo on the top-left to open the connection menu.";
         FooterStatusText = "Disconnected";
+        RefreshConnectionIndicatorBindings();
         ClusterHealthText = "Worker / client status and this session's task summary will appear after the client connects.";
         AddSystemMessage("Disconnected from the main node.");
     }
@@ -567,6 +660,16 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         {
             EnsureConversationForContact(contact, activate: true);
         }
+    }
+
+    private void ConversationsRailButton_Click(object sender, RoutedEventArgs e)
+    {
+        SetSidebarMode(SidebarMode.Conversations);
+    }
+
+    private void ContactsRailButton_Click(object sender, RoutedEventArgs e)
+    {
+        SetSidebarMode(SidebarMode.Contacts);
     }
 
     private void ObjectIdTextBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -620,6 +723,40 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             }
         }
 
+        RefreshRouteState(_activeConversation);
+    }
+
+    private void Conv2dStatsOnlyToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_activeConversation is null || _activeConversation.MethodKind != ContactMethodKind.Conv2d)
+        {
+            return;
+        }
+
+        _activeConversation.Conv2dStatsOnly = Conv2dStatsOnlyToggle.IsOn;
+        UpdateConv2dEditorState(_activeConversation);
+        RefreshRouteState(_activeConversation);
+    }
+
+    private void Conv2dDownloadNameTextBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_activeConversation is null || _activeConversation.MethodKind != ContactMethodKind.Conv2d)
+        {
+            return;
+        }
+
+        _activeConversation.Conv2dDownloadName = NormalizeOptionalText(Conv2dDownloadNameTextBox.Text) ?? string.Empty;
+        RefreshRouteState(_activeConversation);
+    }
+
+    private void Conv2dStatsMaxSamplesTextBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_activeConversation is null || _activeConversation.MethodKind != ContactMethodKind.Conv2d)
+        {
+            return;
+        }
+
+        _activeConversation.Conv2dStatsMaxSamples = NormalizeOptionalText(Conv2dStatsMaxSamplesTextBox.Text) ?? "16";
         RefreshRouteState(_activeConversation);
     }
 
@@ -687,7 +824,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (_activeConversation is null)
         {
-            AddSystemMessage("Pick a contact from the left address book or recent conversations first.");
+            AddSystemMessage("Pick a compute method from the left panel or a recent conversation first.");
             return;
         }
 
@@ -718,6 +855,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
                 $"Connected to {summary.Host}:{summary.Port} via {summary.Source}."
                 + $" client_id={summary.ClientId}, worker_count={summary.WorkerCount}, client_count={summary.ClientCount}";
             FooterStatusText = $"Connected {summary.Host}:{summary.Port}";
+            RefreshConnectionIndicatorBindings();
             ClusterHealthText =
                 $"{summary.WorkerCount} worker(s) online, "
                 + $"{summary.ClientCount} client(s) attached, "
@@ -834,6 +972,17 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             var shape = ResolveConv2dShape(size);
             var objectId = ResolveObjectId(conversation, $"conv2d/{size}");
             var streamId = ResolveStreamId(conversation);
+            var responseMode = conversation.Conv2dStatsOnly ? 1U : 0U;
+            var statsMaxSamples = TryParseConv2dStatsMaxSamples(conversation, out var parsedStatsMaxSamples)
+                ? parsedStatsMaxSamples
+                : 0U;
+            if (conversation.Conv2dStatsOnly && statsMaxSamples == 0U)
+            {
+                return;
+            }
+            var preferredOutputName = conversation.Conv2dStatsOnly
+                ? null
+                : ResolveConv2dDownloadName(conversation) ?? BuildAutoConv2dDownloadName(size);
 
             AddUserMessage(
                 conversation,
@@ -842,19 +991,29 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
                 $"Run {Conv2dMethod}\n"
                 + $"size={size}\n"
                 + $"shape={shape.TensorH}x{shape.TensorW} · {shape.ChannelsIn}->{shape.ChannelsOut} · k={shape.KernelSize} · pad={shape.Padding} · stride={shape.Stride}\n"
-                + $"iteration_count={iterationCount}",
+                + $"iteration_count={iterationCount}\n"
+                + $"client_response_mode={(responseMode == 1U ? "stats_only" : "full")}\n"
+                + (responseMode == 1U
+                    ? $"stats_max_samples={statsMaxSamples}"
+                    : $"download_name={(string.IsNullOrWhiteSpace(preferredOutputName) ? "(auto)" : preferredOutputName)}"),
                 meta: BuildRequestMeta(isAutomated));
 
             var summary = await _backend.SendConv2dAsync(
                 clientName: GetClientName(),
                 size: size,
                 shape: shape,
+                clientResponseMode: responseMode,
+                statsMaxSamples: statsMaxSamples,
                 iterationCount: iterationCount,
                 objectId: objectId,
                 streamId: streamId,
+                preferredOutputName: preferredOutputName,
                 onAccepted: acknowledgement =>
                 {
-                    DispatcherQueue.TryEnqueue(() => AddRequestAcceptedMessage(conversation, acknowledgement));
+                    DispatcherQueue.TryEnqueue(() => AddRequestAcceptedMessage(
+                        conversation,
+                        acknowledgement,
+                        localDownloadName: preferredOutputName));
                 });
 
             AddClusterResponse(conversation, summary);
@@ -940,14 +1099,15 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             body: summary.StatusCode == 200 ? BuildSuccessBody(summary) : $"status_code={summary.StatusCode}\n{summary.ErrorMessage}",
             meta:
                 $"request_id={summary.RequestId} · method={summary.Method} · "
-                + $"iteration_count={summary.IterationCount} · elapsed={summary.ElapsedMs}ms",
+                + $"iteration_count={summary.IterationCount} · elapsed={summary.ElapsedMs}ms"
+                + $" · client={summary.ClientElapsedMs}ms · overhead={summary.TransmissionOverheadMs}ms",
             avatarText: "SW",
             avatarBackground: GetBrush("AvatarTealBrush"),
             avatarForeground: GetBrush("AvatarLetterBrush"),
             avatarVisibility: Visibility.Visible,
             headerVisibility: Visibility.Visible);
 
-        if (summary.ArtifactDownloaded && !string.IsNullOrWhiteSpace(summary.LocalArtifactPath))
+        if (summary.OutputSaved && !string.IsNullOrWhiteSpace(summary.LocalOutputPath))
         {
             AddMessageToConversation(
                 conversation,
@@ -955,9 +1115,11 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
                 bubbleBackground: GetBrush("SystemBubbleBrush"),
                 bubbleBorder: GetBrush("SystemBubbleBorderBrush"),
                 foreground: GetBrush("PrimaryTextBrush"),
-                header: "Download complete",
+                header: summary.ResultArtifact is not null ? "Download complete" : "Output saved",
                 body:
-                    $"Artifact saved locally.\n{summary.LocalArtifactPath}",
+                    $"{(summary.ResultArtifact is not null ? "Cluster result saved locally." : "Inline output saved locally.")}\n"
+                    + $"{summary.LocalOutputPath}"
+                    + (string.IsNullOrWhiteSpace(summary.OutputChecksum) ? string.Empty : $"\nchecksum={summary.OutputChecksum}"),
                 meta: DateTime.Now.ToString("HH:mm"),
                 avatarText: "DL",
                 avatarBackground: GetBrush("AvatarPinkBrush"),
@@ -965,12 +1127,12 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
                 avatarVisibility: Visibility.Visible,
                 headerVisibility: Visibility.Visible,
                 actionText: "Open download location",
-                actionTargetPath: summary.LocalArtifactPath,
+                actionTargetPath: summary.LocalOutputPath,
                 actionVisibility: Visibility.Visible);
         }
-        else if (summary.ResultArtifact is not null && !string.IsNullOrWhiteSpace(summary.ArtifactDownloadError))
+        else if (!string.IsNullOrWhiteSpace(summary.OutputSaveError))
         {
-            AddSystemMessage(conversation, $"Artifact download failed: {summary.ArtifactDownloadError}");
+            AddSystemMessage(conversation, $"Saving cluster output failed: {summary.OutputSaveError}");
         }
 
         ClusterHealthText =
@@ -994,49 +1156,129 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             return summary.OutputText;
         }
 
+        var lines = new List<string>
+        {
+            $"status_code={summary.StatusCode}",
+            $"request_accept_latency_ms={summary.RequestAcceptLatencyMs}",
+            $"client_elapsed_ms={summary.ClientElapsedMs}",
+            $"transmission_overhead_ms={summary.TransmissionOverheadMs}",
+        };
+
         if (summary.Method == Conv2dMethod)
         {
+            if (summary.Conv2dStats is not null && summary.Conv2dStats.StatsElementCount > 0)
+            {
+                var mean = summary.Conv2dStats.StatsElementCount > 0
+                    ? summary.Conv2dStats.StatsSum / summary.Conv2dStats.StatsElementCount
+                    : 0.0;
+                var variance = summary.Conv2dStats.StatsElementCount > 0
+                    ? Math.Max(summary.Conv2dStats.StatsSumSquares / summary.Conv2dStats.StatsElementCount - (mean * mean), 0.0)
+                    : 0.0;
+                lines.Add($"stats_only element_count={summary.Conv2dStats.StatsElementCount}");
+                lines.Add($"sum={summary.Conv2dStats.StatsSum:0.000000}");
+                lines.Add($"sum_squares={summary.Conv2dStats.StatsSumSquares:0.000000}");
+                lines.Add($"mean={mean:0.000000}");
+                lines.Add($"variance={variance:0.000000}");
+                if (summary.Conv2dStats.StatsSamples.Count > 0)
+                {
+                    lines.Add($"samples=[{string.Join(", ", summary.Conv2dStats.StatsSamples.Select(value => value.ToString("0.000000")))}]");
+                }
+                AppendTimingLines(lines, summary.Timing);
+                return string.Join("\n", lines);
+            }
+
             if (summary.ResultArtifact is not null)
             {
-                return
-                    $"status_code={summary.StatusCode}\n"
-                    + $"output_length={summary.OutputLength}\n"
-                    + $"artifact_id={summary.ResultArtifact.ArtifactId}\n"
-                    + $"artifact_bytes={summary.ResultArtifact.SizeBytes}\n"
-                    + $"artifact_host={summary.ResultArtifact.TransferHost}:{summary.ResultArtifact.TransferPort}";
+                lines.Add($"output_length={summary.OutputLength}");
+                lines.Add($"artifact_id={summary.ResultArtifact.ArtifactId}");
+                lines.Add($"artifact_bytes={summary.ResultArtifact.SizeBytes}");
+                lines.Add($"artifact_host={summary.ResultArtifact.TransferHost}:{summary.ResultArtifact.TransferPort}");
+                AppendTimingLines(lines, summary.Timing);
+                return string.Join("\n", lines);
             }
 
             if (summary.OutputValues.Count > 0)
             {
                 var preview = string.Join(", ", summary.OutputValues.Take(8).Select(value => value.ToString("0.000000")));
-                return
-                    $"status_code={summary.StatusCode}\n"
-                    + $"output_length={summary.OutputLength}\n"
-                    + $"inline_preview=[{preview}]";
+                lines.Add($"output_length={summary.OutputLength}");
+                lines.Add($"inline_preview=[{preview}]");
+                AppendTimingLines(lines, summary.Timing);
+                return string.Join("\n", lines);
             }
 
-            return $"status_code={summary.StatusCode}\nconv2d finished, but there is no inline output.";
+            lines.Add("conv2d finished, but there is no inline output.");
+            AppendTimingLines(lines, summary.Timing);
+            return string.Join("\n", lines);
         }
 
         if (summary.OutputValues.Count == 0)
         {
-            return $"status_code={summary.StatusCode}\nRequest finished, but no float vector payload was returned.";
+            lines.Add("Request finished, but no float vector payload was returned.");
+            AppendTimingLines(lines, summary.Timing);
+            return string.Join("\n", lines);
         }
 
         var previewCount = Math.Min(8, summary.OutputValues.Count);
         var vectorPreview = string.Join(", ", summary.OutputValues.Take(previewCount).Select(value => value.ToString("0.000000")));
-        return
-            $"status_code={summary.StatusCode}\n"
-            + $"iteration_count={summary.IterationCount}\n"
-            + $"output_length={summary.OutputLength}\n"
-            + $"preview=[{vectorPreview}]";
+        lines.Add($"iteration_count={summary.IterationCount}");
+        lines.Add($"output_length={summary.OutputLength}");
+        lines.Add($"preview=[{vectorPreview}]");
+        AppendTimingLines(lines, summary.Timing);
+        return string.Join("\n", lines);
     }
 
-    private void AddRequestAcceptedMessage(ConversationPreview conversation, RequestAcceptedSummary acknowledgement)
+    private static void AppendTimingLines(List<string> lines, ResponseTimingSummary? timing)
+    {
+        if (timing is null)
+        {
+            return;
+        }
+
+        lines.Add($"timing dispatch_ms={timing.DispatchMs} task_window_ms={timing.TaskWindowMs} aggregate_ms={timing.AggregateMs}");
+        foreach (var worker in timing.Workers)
+        {
+            var extras = new List<string>();
+            if (worker.ArtifactFetchMs > 0)
+            {
+                extras.Add($"fetch_ms={worker.ArtifactFetchMs}");
+            }
+            if (worker.ComputationMs > 0)
+            {
+                extras.Add($"compute_ms={worker.ComputationMs}");
+            }
+            if (worker.PeripheralMs > 0)
+            {
+                extras.Add($"peripheral_ms={worker.PeripheralMs}");
+            }
+
+            var suffix = extras.Count > 0 ? $" {string.Join(" ", extras)}" : string.Empty;
+            lines.Add(
+                $"worker node={(string.IsNullOrWhiteSpace(worker.NodeId) ? "<?>" : worker.NodeId)} "
+                + $"slice={(string.IsNullOrWhiteSpace(worker.Slice) ? "<?>" : worker.Slice)} "
+                + $"wall_ms={worker.WallMs}{suffix}");
+        }
+    }
+
+    private void AddRequestAcceptedMessage(
+        ConversationPreview conversation,
+        RequestAcceptedSummary acknowledgement,
+        string? localDownloadName = null)
     {
         var acceptedAt = acknowledgement.AcceptedTimestampMs > 0
             ? DateTimeOffset.FromUnixTimeMilliseconds((long)acknowledgement.AcceptedTimestampMs).LocalDateTime.ToString("HH:mm:ss")
             : DateTime.Now.ToString("HH:mm:ss");
+        var acceptanceNote = string.IsNullOrWhiteSpace(localDownloadName)
+            ? "The main node accepted the request and is waiting on cluster results, please wait."
+            : $"local_download_name={localDownloadName}\n"
+                + "The main node accepted the request and is waiting on cluster results, please wait.";
+        var dataPlaneDetail = string.IsNullOrWhiteSpace(acknowledgement.UploadId)
+            && string.IsNullOrWhiteSpace(acknowledgement.DownloadId)
+            ? string.Empty
+            : "\n"
+                + $"upload_id={(string.IsNullOrWhiteSpace(acknowledgement.UploadId) ? "<none>" : acknowledgement.UploadId)}\n"
+                + $"download_id={(string.IsNullOrWhiteSpace(acknowledgement.DownloadId) ? "<none>" : acknowledgement.DownloadId)}\n"
+                + $"data_endpoint={(string.IsNullOrWhiteSpace(acknowledgement.DataEndpointHost) ? "<none>" : acknowledgement.DataEndpointHost)}"
+                + (acknowledgement.DataEndpointPort > 0 ? $":{acknowledgement.DataEndpointPort}" : string.Empty);
 
         AddMessageToConversation(
             conversation,
@@ -1049,7 +1291,8 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
                 $"task_id={acknowledgement.TaskId}\n"
                 + $"method={acknowledgement.Method}\n"
                 + $"size={(string.IsNullOrWhiteSpace(acknowledgement.Size) ? "(default)" : acknowledgement.Size)}\n"
-                + "The main node accepted the request and is waiting on cluster results, please wait.",
+                + acceptanceNote
+                + dataPlaneDetail,
             meta: $"accepted {acceptedAt}",
             avatarText: "ACK",
             avatarBackground: GetBrush("AvatarPinkBrush"),
@@ -1063,14 +1306,14 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         AddMessageToConversation(
             conversation,
             alignment: HorizontalAlignment.Right,
-            bubbleBackground: GetBrush("ClusterGreenBrush"),
-            bubbleBorder: GetBrush("ClusterGreenBorderBrush"),
+            bubbleBackground: GetBrush("UserBubbleBrush"),
+            bubbleBorder: GetBrush("UserBubbleBorderBrush"),
             foreground: GetBrush("PrimaryTextBrush"),
             header: header,
             body: body,
             meta: meta,
             avatarText: "Me",
-            avatarBackground: GetBrush("ClusterGreenBrush"),
+            avatarBackground: GetBrush("UserBubbleBrush"),
             avatarForeground: GetBrush("PrimaryTextBrush"),
             avatarVisibility: Visibility.Collapsed,
             headerVisibility: Visibility.Collapsed);
@@ -1286,6 +1529,54 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             ?? NormalizeOptionalText(conversation.StreamId);
     }
 
+    private static string? ResolveConv2dDownloadName(ConversationPreview conversation)
+    {
+        return NormalizeOptionalText(conversation.Conv2dDownloadName);
+    }
+
+    private static string BuildAutoConv2dDownloadName(string size)
+    {
+        return $"{BuildLocalRequestId("conv2d")}-{NormalizeConv2dSize(size)}";
+    }
+
+    private static string BuildLocalRequestId(string prefix)
+    {
+        var normalizedPrefix = (prefix ?? string.Empty).Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(normalizedPrefix))
+        {
+            normalizedPrefix = "req";
+        }
+
+        normalizedPrefix = normalizedPrefix.Split('-', 2)[0];
+        if (normalizedPrefix.Length > 4)
+        {
+            normalizedPrefix = normalizedPrefix[..4];
+        }
+
+        var next = Interlocked.Increment(ref _localRequestCounter);
+        return $"{normalizedPrefix}-{next:x}";
+    }
+
+    private bool TryParseConv2dStatsMaxSamples(ConversationPreview conversation, out uint statsMaxSamples)
+    {
+        statsMaxSamples = 0;
+        if (!conversation.Conv2dStatsOnly)
+        {
+            return true;
+        }
+
+        var raw = NormalizeOptionalText(Conv2dStatsMaxSamplesTextBox?.Text)
+            ?? NormalizeOptionalText(conversation.Conv2dStatsMaxSamples)
+            ?? "16";
+        if (uint.TryParse(raw, out statsMaxSamples) && statsMaxSamples > 0)
+        {
+            return true;
+        }
+
+        AddSystemMessage("Conv2d max stats samples must be a positive integer.");
+        return false;
+    }
+
     private string GetSelectedGemvSize()
     {
         if (GemvSizeComboBox.SelectedItem is ComboBoxItem item && item.Content is string value)
@@ -1347,12 +1638,16 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         };
     }
 
-    private static string BuildConv2dRequestSummary(string? size)
+    private static string BuildConv2dRequestSummary(ConversationPreview conversation)
     {
-        var shape = ResolveConv2dShape(size ?? "small");
+        var shape = ResolveConv2dShape(conversation.Size ?? "small");
+        var modeDetail = conversation.Conv2dStatsOnly
+            ? $"stats_only · max_samples={conversation.Conv2dStatsMaxSamples}"
+            : $"full · download_name={(string.IsNullOrWhiteSpace(conversation.Conv2dDownloadName) ? "(auto)" : conversation.Conv2dDownloadName)}";
         return
             $"Current Conv2d shape: {shape.TensorH}x{shape.TensorW} · {shape.ChannelsIn}->{shape.ChannelsOut} · "
-            + $"k={shape.KernelSize} · pad={shape.Padding} · stride={shape.Stride}";
+            + $"k={shape.KernelSize} · pad={shape.Padding} · stride={shape.Stride}\n"
+            + $"response_mode={modeDetail}";
     }
 
     private static string BuildGemvRequestSummary(string? size)
@@ -1491,6 +1786,33 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         return (Brush)Application.Current.Resources[resourceKey];
     }
 
+    private void RefreshConnectionIndicatorBindings()
+    {
+        RaisePropertyChanged(nameof(ConnectionIndicatorBrush));
+        RaisePropertyChanged(nameof(ConnectionIndicatorBorderBrush));
+        RaisePropertyChanged(nameof(ConnectionIndicatorPanelBrush));
+    }
+
+    private void SetSidebarMode(SidebarMode sidebarMode)
+    {
+        if (_sidebarMode == sidebarMode)
+        {
+            return;
+        }
+
+        _sidebarMode = sidebarMode;
+        RaisePropertyChanged(nameof(SidebarSectionTitle));
+        RaisePropertyChanged(nameof(SidebarSearchPlaceholderText));
+        RaisePropertyChanged(nameof(ConversationListVisibility));
+        RaisePropertyChanged(nameof(ContactListVisibility));
+        RaisePropertyChanged(nameof(ConversationsRailButtonBackground));
+        RaisePropertyChanged(nameof(ConversationsRailButtonForeground));
+        RaisePropertyChanged(nameof(ConversationsRailButtonBorderBrush));
+        RaisePropertyChanged(nameof(ContactsRailButtonBackground));
+        RaisePropertyChanged(nameof(ContactsRailButtonForeground));
+        RaisePropertyChanged(nameof(ContactsRailButtonBorderBrush));
+    }
+
     private static string CollapsePreview(string text)
     {
         var normalized = string.Join(
@@ -1512,6 +1834,11 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         }
 
         storage = value;
+        RaisePropertyChanged(propertyName);
+    }
+
+    private void RaisePropertyChanged([CallerMemberName] string? propertyName = null)
+    {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 

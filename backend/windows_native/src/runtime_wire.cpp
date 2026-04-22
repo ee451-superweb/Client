@@ -11,7 +11,9 @@ namespace swc {
 namespace {
 
 constexpr std::uint8_t kWireVarint = 0;
+constexpr std::uint8_t kWireFixed64 = 1;
 constexpr std::uint8_t kWireLengthDelimited = 2;
+constexpr std::uint8_t kWireFixed32 = 5;
 
 constexpr std::uint32_t kEnvelopeFieldKind = 1;
 constexpr std::uint32_t kEnvelopeFieldHeartbeat = 4;
@@ -57,6 +59,10 @@ constexpr std::uint32_t kClientRequestOkFieldMethod = 3;
 constexpr std::uint32_t kClientRequestOkFieldObjectId = 4;
 constexpr std::uint32_t kClientRequestOkFieldAcceptedTimestampMs = 5;
 constexpr std::uint32_t kClientRequestOkFieldSize = 6;
+constexpr std::uint32_t kClientRequestOkFieldUploadId = 7;
+constexpr std::uint32_t kClientRequestOkFieldDownloadId = 8;
+constexpr std::uint32_t kClientRequestOkFieldDataEndpointHost = 9;
+constexpr std::uint32_t kClientRequestOkFieldDataEndpointPort = 10;
 
 constexpr std::uint32_t kClientRequestFieldRequestId = 1;
 constexpr std::uint32_t kClientRequestFieldClientName = 2;
@@ -79,6 +85,31 @@ constexpr std::uint32_t kConv2dRequestFieldChannelsOut = 4;
 constexpr std::uint32_t kConv2dRequestFieldKernelSize = 5;
 constexpr std::uint32_t kConv2dRequestFieldPadding = 6;
 constexpr std::uint32_t kConv2dRequestFieldStride = 7;
+constexpr std::uint32_t kConv2dRequestFieldClientResponseMode = 8;
+constexpr std::uint32_t kConv2dRequestFieldStatsMaxSamples = 9;
+constexpr std::uint32_t kConv2dRequestFieldUploadSizeBytes = 10;
+constexpr std::uint32_t kConv2dRequestFieldUploadChecksum = 11;
+
+constexpr std::uint32_t kConv2dResponseFieldOutputLength = 1;
+constexpr std::uint32_t kConv2dResponseFieldOutputVector = 2;
+constexpr std::uint32_t kConv2dResponseFieldResultArtifactId = 3;
+constexpr std::uint32_t kConv2dResponseFieldStatsElementCount = 4;
+constexpr std::uint32_t kConv2dResponseFieldStatsSum = 5;
+constexpr std::uint32_t kConv2dResponseFieldStatsSumSquares = 6;
+constexpr std::uint32_t kConv2dResponseFieldStatsSamples = 7;
+
+constexpr std::uint32_t kResponseTimingFieldDispatchMs = 1;
+constexpr std::uint32_t kResponseTimingFieldTaskWindowMs = 2;
+constexpr std::uint32_t kResponseTimingFieldAggregateMs = 3;
+constexpr std::uint32_t kResponseTimingFieldWorkers = 4;
+
+constexpr std::uint32_t kWorkerTimingFieldNodeId = 1;
+constexpr std::uint32_t kWorkerTimingFieldTaskId = 2;
+constexpr std::uint32_t kWorkerTimingFieldSlice = 3;
+constexpr std::uint32_t kWorkerTimingFieldWallMs = 4;
+constexpr std::uint32_t kWorkerTimingFieldArtifactFetchMs = 5;
+constexpr std::uint32_t kWorkerTimingFieldComputationMs = 6;
+constexpr std::uint32_t kWorkerTimingFieldPeripheralMs = 7;
 
 enum class ReceiveStatus {
     kOk,
@@ -177,6 +208,28 @@ bool read_varint(const std::vector<std::uint8_t>& input, std::size_t* offset, st
     return false;
 }
 
+bool read_fixed32(const std::vector<std::uint8_t>& input, std::size_t* offset, std::uint32_t* value) {
+    if (*offset + sizeof(std::uint32_t) > input.size()) {
+        return false;
+    }
+    std::uint32_t decoded = 0;
+    std::memcpy(&decoded, input.data() + static_cast<std::ptrdiff_t>(*offset), sizeof(decoded));
+    *value = decoded;
+    *offset += sizeof(decoded);
+    return true;
+}
+
+bool read_fixed64(const std::vector<std::uint8_t>& input, std::size_t* offset, std::uint64_t* value) {
+    if (*offset + sizeof(std::uint64_t) > input.size()) {
+        return false;
+    }
+    std::uint64_t decoded = 0;
+    std::memcpy(&decoded, input.data() + static_cast<std::ptrdiff_t>(*offset), sizeof(decoded));
+    *value = decoded;
+    *offset += sizeof(decoded);
+    return true;
+}
+
 void append_key(std::vector<std::uint8_t>* output, std::uint32_t field_number, std::uint8_t wire_type) {
     append_varint(output, (static_cast<std::uint64_t>(field_number) << 3U) | wire_type);
 }
@@ -229,6 +282,22 @@ bool skip_field(
             return false;
         }
         *offset += static_cast<std::size_t>(length);
+        return true;
+    }
+    if (wire_type == kWireFixed64) {
+        std::uint64_t ignored = 0;
+        if (!read_fixed64(input, offset, &ignored)) {
+            set_error(error_message, error_message_capacity, "truncated protobuf fixed64 field");
+            return false;
+        }
+        return true;
+    }
+    if (wire_type == kWireFixed32) {
+        std::uint32_t ignored = 0;
+        if (!read_fixed32(input, offset, &ignored)) {
+            set_error(error_message, error_message_capacity, "truncated protobuf fixed32 field");
+            return false;
+        }
         return true;
     }
     set_error(error_message, error_message_capacity, "unsupported protobuf wire type in client backend");
@@ -344,14 +413,170 @@ bool parse_gemv_response_payload(
     return true;
 }
 
+bool parse_packed_float32_samples(
+    const std::vector<std::uint8_t>& raw,
+    std::vector<float>* output,
+    char* error_message,
+    std::uint32_t error_message_capacity) {
+    if (output == nullptr) {
+        set_error(error_message, error_message_capacity, "float sample target is null");
+        return false;
+    }
+    if (raw.empty()) {
+        output->clear();
+        return true;
+    }
+    if (raw.size() % sizeof(float) != 0U) {
+        set_error(error_message, error_message_capacity, "packed float32 sample payload length is invalid");
+        return false;
+    }
+
+    output->resize(raw.size() / sizeof(float));
+    std::memcpy(output->data(), raw.data(), raw.size());
+    return true;
+}
+
+bool parse_worker_timing_payload(
+    const std::vector<std::uint8_t>& payload,
+    WorkerTimingData* decoded,
+    char* error_message,
+    std::uint32_t error_message_capacity) {
+    if (decoded == nullptr) {
+        set_error(error_message, error_message_capacity, "worker timing target is null");
+        return false;
+    }
+
+    *decoded = WorkerTimingData{};
+    std::size_t offset = 0;
+    while (offset < payload.size()) {
+        std::uint64_t key = 0;
+        if (!read_varint(payload, &offset, &key)) {
+            set_error(error_message, error_message_capacity, "truncated worker timing payload key");
+            return false;
+        }
+
+        const std::uint32_t field_number = static_cast<std::uint32_t>(key >> 3U);
+        const std::uint8_t wire_type = static_cast<std::uint8_t>(key & 0x07U);
+        if (field_number == kWorkerTimingFieldNodeId
+            || field_number == kWorkerTimingFieldTaskId
+            || field_number == kWorkerTimingFieldSlice) {
+            std::vector<std::uint8_t> raw;
+            if (!read_length_delimited(payload, &offset, &raw, error_message, error_message_capacity)) {
+                return false;
+            }
+            const std::string value(raw.begin(), raw.end());
+            if (field_number == kWorkerTimingFieldNodeId) {
+                decoded->node_id = value;
+            } else if (field_number == kWorkerTimingFieldTaskId) {
+                decoded->task_id = value;
+            } else {
+                decoded->slice = value;
+            }
+            continue;
+        }
+        if (field_number == kWorkerTimingFieldWallMs
+            || field_number == kWorkerTimingFieldArtifactFetchMs
+            || field_number == kWorkerTimingFieldComputationMs
+            || field_number == kWorkerTimingFieldPeripheralMs) {
+            std::uint64_t value = 0;
+            if (wire_type != kWireVarint || !read_varint(payload, &offset, &value)) {
+                set_error(error_message, error_message_capacity, "invalid worker timing protobuf field");
+                return false;
+            }
+            if (field_number == kWorkerTimingFieldWallMs) {
+                decoded->wall_ms = value;
+            } else if (field_number == kWorkerTimingFieldArtifactFetchMs) {
+                decoded->artifact_fetch_ms = value;
+            } else if (field_number == kWorkerTimingFieldComputationMs) {
+                decoded->computation_ms = value;
+            } else {
+                decoded->peripheral_ms = value;
+            }
+            continue;
+        }
+
+        if (!skip_field(payload, &offset, wire_type, error_message, error_message_capacity)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool parse_response_timing_payload(
+    const std::vector<std::uint8_t>& payload,
+    ResponseTimingData* decoded,
+    char* error_message,
+    std::uint32_t error_message_capacity) {
+    if (decoded == nullptr) {
+        set_error(error_message, error_message_capacity, "response timing target is null");
+        return false;
+    }
+
+    *decoded = ResponseTimingData{};
+    std::size_t offset = 0;
+    while (offset < payload.size()) {
+        std::uint64_t key = 0;
+        if (!read_varint(payload, &offset, &key)) {
+            set_error(error_message, error_message_capacity, "truncated response timing payload key");
+            return false;
+        }
+
+        const std::uint32_t field_number = static_cast<std::uint32_t>(key >> 3U);
+        const std::uint8_t wire_type = static_cast<std::uint8_t>(key & 0x07U);
+        if (field_number == kResponseTimingFieldDispatchMs
+            || field_number == kResponseTimingFieldTaskWindowMs
+            || field_number == kResponseTimingFieldAggregateMs) {
+            std::uint64_t value = 0;
+            if (wire_type != kWireVarint || !read_varint(payload, &offset, &value)) {
+                set_error(error_message, error_message_capacity, "invalid response timing protobuf field");
+                return false;
+            }
+            if (field_number == kResponseTimingFieldDispatchMs) {
+                decoded->dispatch_ms = value;
+            } else if (field_number == kResponseTimingFieldTaskWindowMs) {
+                decoded->task_window_ms = value;
+            } else {
+                decoded->aggregate_ms = value;
+            }
+            continue;
+        }
+        if (field_number == kResponseTimingFieldWorkers) {
+            std::vector<std::uint8_t> raw;
+            if (!read_length_delimited(payload, &offset, &raw, error_message, error_message_capacity)) {
+                return false;
+            }
+            WorkerTimingData worker;
+            if (!parse_worker_timing_payload(raw, &worker, error_message, error_message_capacity)) {
+                return false;
+            }
+            decoded->workers.push_back(std::move(worker));
+            continue;
+        }
+
+        if (!skip_field(payload, &offset, wire_type, error_message, error_message_capacity)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool parse_conv2d_response_payload(
     const std::vector<std::uint8_t>& payload,
     ClientResponseData* decoded,
     char* error_message,
     std::uint32_t error_message_capacity) {
+    if (decoded == nullptr) {
+        set_error(error_message, error_message_capacity, "conv2d response target is null");
+        return false;
+    }
+
     std::size_t offset = 0;
     std::uint32_t output_length = 0;
     std::string result_artifact_id;
+    decoded->conv2d_stats_samples.clear();
+    decoded->conv2d_stats_element_count = 0;
+    decoded->conv2d_stats_sum = 0.0;
+    decoded->conv2d_stats_sum_squares = 0.0;
     while (offset < payload.size()) {
         std::uint64_t key = 0;
         if (!read_varint(payload, &offset, &key)) {
@@ -361,7 +586,7 @@ bool parse_conv2d_response_payload(
 
         const std::uint32_t field_number = static_cast<std::uint32_t>(key >> 3U);
         const std::uint8_t wire_type = static_cast<std::uint8_t>(key & 0x07U);
-        if (field_number == 1U) {
+        if (field_number == kConv2dResponseFieldOutputLength) {
             std::uint64_t value = 0;
             if (wire_type != kWireVarint || !read_varint(payload, &offset, &value)) {
                 set_error(error_message, error_message_capacity, "invalid conv2d output_length field");
@@ -370,7 +595,7 @@ bool parse_conv2d_response_payload(
             output_length = static_cast<std::uint32_t>(value);
             continue;
         }
-        if (field_number == 2U) {
+        if (field_number == kConv2dResponseFieldOutputVector) {
             std::vector<std::uint8_t> raw;
             if (!read_length_delimited(payload, &offset, &raw, error_message, error_message_capacity)) {
                 return false;
@@ -380,12 +605,46 @@ bool parse_conv2d_response_payload(
             }
             continue;
         }
-        if (field_number == 3U) {
+        if (field_number == kConv2dResponseFieldResultArtifactId) {
             std::vector<std::uint8_t> raw;
             if (!read_length_delimited(payload, &offset, &raw, error_message, error_message_capacity)) {
                 return false;
             }
             result_artifact_id.assign(raw.begin(), raw.end());
+            continue;
+        }
+        if (field_number == kConv2dResponseFieldStatsElementCount) {
+            std::uint64_t value = 0;
+            if (wire_type != kWireVarint || !read_varint(payload, &offset, &value)) {
+                set_error(error_message, error_message_capacity, "invalid conv2d stats_element_count field");
+                return false;
+            }
+            decoded->conv2d_stats_element_count = value;
+            continue;
+        }
+        if (field_number == kConv2dResponseFieldStatsSum || field_number == kConv2dResponseFieldStatsSumSquares) {
+            std::uint64_t word = 0;
+            if (wire_type != kWireFixed64 || !read_fixed64(payload, &offset, &word)) {
+                set_error(error_message, error_message_capacity, "invalid conv2d stats double field");
+                return false;
+            }
+            double value = 0.0;
+            std::memcpy(&value, &word, sizeof(value));
+            if (field_number == kConv2dResponseFieldStatsSum) {
+                decoded->conv2d_stats_sum = value;
+            } else {
+                decoded->conv2d_stats_sum_squares = value;
+            }
+            continue;
+        }
+        if (field_number == kConv2dResponseFieldStatsSamples) {
+            std::vector<std::uint8_t> raw;
+            if (!read_length_delimited(payload, &offset, &raw, error_message, error_message_capacity)) {
+                return false;
+            }
+            if (!parse_packed_float32_samples(raw, &decoded->conv2d_stats_samples, error_message, error_message_capacity)) {
+                return false;
+            }
             continue;
         }
 
@@ -398,7 +657,9 @@ bool parse_conv2d_response_payload(
         set_error(error_message, error_message_capacity, "conv2d output_length does not match decoded response vector size");
         return false;
     }
-    decoded->output_length = output_length;
+    decoded->output_length = output_length != 0U
+        ? output_length
+        : static_cast<std::uint32_t>(decoded->output_values.size());
     if (decoded->result_artifact.artifact_id[0] == '\0' && !result_artifact_id.empty()) {
         copy_text(decoded->result_artifact.artifact_id, sizeof(decoded->result_artifact.artifact_id), result_artifact_id);
     }
@@ -542,6 +803,17 @@ bool parse_client_response_payload(
                 return false;
             }
             if (!parse_artifact_descriptor(raw, &decoded->result_artifact, error_message, error_message_capacity)) {
+                return false;
+            }
+            continue;
+        }
+
+        if (field_number == 18U) {
+            std::vector<std::uint8_t> raw;
+            if (!read_length_delimited(payload, &offset, &raw, error_message, error_message_capacity)) {
+                return false;
+            }
+            if (!parse_response_timing_payload(raw, &decoded->timing, error_message, error_message_capacity)) {
                 return false;
             }
             continue;
@@ -709,7 +981,10 @@ bool parse_client_request_ok_payload(
             || field_number == kClientRequestOkFieldTaskId
             || field_number == kClientRequestOkFieldMethod
             || field_number == kClientRequestOkFieldObjectId
-            || field_number == kClientRequestOkFieldSize) {
+            || field_number == kClientRequestOkFieldSize
+            || field_number == kClientRequestOkFieldUploadId
+            || field_number == kClientRequestOkFieldDownloadId
+            || field_number == kClientRequestOkFieldDataEndpointHost) {
             std::vector<std::uint8_t> raw;
             if (!read_length_delimited(payload, &offset, &raw, error_message, error_message_capacity)) {
                 return false;
@@ -723,18 +998,29 @@ bool parse_client_request_ok_payload(
                 decoded->method = value;
             } else if (field_number == kClientRequestOkFieldObjectId) {
                 decoded->object_id = value;
-            } else {
+            } else if (field_number == kClientRequestOkFieldSize) {
                 decoded->size = value;
+            } else if (field_number == kClientRequestOkFieldUploadId) {
+                decoded->upload_id = value;
+            } else if (field_number == kClientRequestOkFieldDownloadId) {
+                decoded->download_id = value;
+            } else {
+                decoded->data_endpoint_host = value;
             }
             continue;
         }
-        if (field_number == kClientRequestOkFieldAcceptedTimestampMs) {
+        if (field_number == kClientRequestOkFieldAcceptedTimestampMs
+            || field_number == kClientRequestOkFieldDataEndpointPort) {
             std::uint64_t value = 0;
             if (wire_type != kWireVarint || !read_varint(payload, &offset, &value)) {
                 set_error(error_message, error_message_capacity, "invalid accepted_timestamp_ms in client request ok");
                 return false;
             }
-            decoded->accepted_timestamp_ms = value;
+            if (field_number == kClientRequestOkFieldAcceptedTimestampMs) {
+                decoded->accepted_timestamp_ms = value;
+            } else {
+                decoded->data_endpoint_port = static_cast<std::uint32_t>(value);
+            }
             continue;
         }
 
@@ -928,7 +1214,9 @@ std::vector<std::uint8_t> build_gemv_request_payload(
     return payload;
 }
 
-std::vector<std::uint8_t> build_conv2d_request_payload(const SwcConv2dShape& shape) {
+std::vector<std::uint8_t> build_conv2d_request_payload(
+    const SwcConv2dShape& shape,
+    const SwcConv2dRequestOptions* conv2d_options) {
     std::vector<std::uint8_t> payload;
     append_uint_field(&payload, kConv2dRequestFieldTensorH, shape.tensor_h);
     append_uint_field(&payload, kConv2dRequestFieldTensorW, shape.tensor_w);
@@ -937,6 +1225,21 @@ std::vector<std::uint8_t> build_conv2d_request_payload(const SwcConv2dShape& sha
     append_uint_field(&payload, kConv2dRequestFieldKernelSize, shape.kernel_size);
     append_uint_field(&payload, kConv2dRequestFieldPadding, shape.padding);
     append_uint_field(&payload, kConv2dRequestFieldStride, shape.stride);
+    if (conv2d_options != nullptr) {
+        append_uint_field(&payload, kConv2dRequestFieldClientResponseMode, conv2d_options->client_response_mode);
+        if (conv2d_options->stats_max_samples != 0U) {
+            append_uint_field(&payload, kConv2dRequestFieldStatsMaxSamples, conv2d_options->stats_max_samples);
+        }
+        if (conv2d_options->upload_size_bytes != 0U) {
+            append_uint_field(&payload, kConv2dRequestFieldUploadSizeBytes, conv2d_options->upload_size_bytes);
+        }
+        const std::string upload_checksum = trim_utf8(
+            conv2d_options->upload_checksum,
+            "");
+        if (!upload_checksum.empty()) {
+            append_string_field(&payload, kConv2dRequestFieldUploadChecksum, upload_checksum);
+        }
+    }
     return payload;
 }
 
@@ -1069,6 +1372,7 @@ bool send_conv2d_request(
     std::uint64_t timestamp_ms,
     std::uint32_t iteration_count,
     const SwcConv2dShape& shape,
+    const SwcConv2dRequestOptions* conv2d_options,
     char* error_message,
     std::uint32_t error_message_capacity) {
     return send_framed_message(
@@ -1083,7 +1387,7 @@ bool send_conv2d_request(
             timestamp_ms,
             iteration_count,
             kClientRequestFieldConv2dPayload,
-            build_conv2d_request_payload(shape)),
+            build_conv2d_request_payload(shape, conv2d_options)),
         error_message,
         error_message_capacity);
 }

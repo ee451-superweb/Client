@@ -63,6 +63,13 @@ typedef struct SwcConv2dShape {
     uint32_t stride;
 } SwcConv2dShape;
 
+typedef struct SwcConv2dRequestOptions {
+    uint32_t client_response_mode;
+    uint32_t stats_max_samples;
+    uint64_t upload_size_bytes;
+    const char* upload_checksum;
+} SwcConv2dRequestOptions;
+
 typedef struct SwcVectorBuffer {
     float* values;
     uint32_t length;
@@ -79,6 +86,24 @@ typedef struct SwcArtifactDescriptor {
     uint32_t chunk_size;
     uint8_t ready;
 } SwcArtifactDescriptor;
+
+typedef struct SwcWorkerTiming {
+    char node_id[64];
+    char task_id[128];
+    char slice[64];
+    uint64_t wall_ms;
+    uint64_t artifact_fetch_ms;
+    uint64_t computation_ms;
+    uint64_t peripheral_ms;
+} SwcWorkerTiming;
+
+typedef struct SwcResponseTiming {
+    uint64_t dispatch_ms;
+    uint64_t task_window_ms;
+    uint64_t aggregate_ms;
+    SwcWorkerTiming* workers;
+    uint32_t worker_count;
+} SwcResponseTiming;
 
 /*
  * Zero-initialize this struct before first use, for example:
@@ -103,6 +128,12 @@ typedef struct SwcResponse {
     char error_message[512];
     char output_text[2048];
     SwcArtifactDescriptor result_artifact;
+    uint64_t conv2d_stats_element_count;
+    double conv2d_stats_sum;
+    double conv2d_stats_sum_squares;
+    float* conv2d_stats_samples;
+    uint32_t conv2d_stats_sample_count;
+    SwcResponseTiming timing;
     SwcVectorBuffer output_vector;
 } SwcResponse;
 
@@ -114,6 +145,10 @@ typedef void (SWC_CALL *SwcRequestAcceptedCallback)(
     const char* object_id,
     const char* client_id,
     uint64_t accepted_timestamp_ms,
+    const char* upload_id,
+    const char* download_id,
+    const char* data_endpoint_host,
+    uint32_t data_endpoint_port,
     void* user_data);
 
 SWC_API int SWC_CALL swc_generate_default_vector(
@@ -162,6 +197,7 @@ SWC_API int SWC_CALL swc_request_conv2d(
     const SwcRequestOptions* options,
     const char* size,
     const SwcConv2dShape* shape,
+    const SwcConv2dRequestOptions* conv2d_options,
     SwcResponse* out_response,
     SwcRequestAcceptedCallback on_request_accepted,
     void* user_data,

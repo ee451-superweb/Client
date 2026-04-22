@@ -1158,6 +1158,7 @@ def build_client_response(
     result_artifact_id: str = "",
     result_artifact: ArtifactDescriptor | None = None,
     response_payload: GemvResponsePayload | Conv2dResponsePayload | None = None,
+    timing: ResponseTiming | None = None,
 ) -> RuntimeEnvelope:
     """Create a main-node response to a client join or request."""
 
@@ -1187,6 +1188,7 @@ def build_client_response(
             elapsed_ms=elapsed_ms,
             response_payload=response_payload,
             result_artifact=result_artifact,
+            timing=timing,
             result_artifact_id=result_artifact_id,
             output_length=output_length,
             output_vector=output_vector,

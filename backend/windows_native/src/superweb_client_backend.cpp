@@ -108,6 +108,10 @@ void notify_request_accepted(
         request_ok.object_id.c_str(),
         request_ok.client_id.c_str(),
         request_ok.accepted_timestamp_ms,
+        request_ok.upload_id.c_str(),
+        request_ok.download_id.c_str(),
+        request_ok.data_endpoint_host.c_str(),
+        request_ok.data_endpoint_port,
         user_data);
 }
 
@@ -554,6 +558,12 @@ void fill_response(const ClientResponseData& decoded, SwcResponse* response) {
     copy_text(response->error_message, sizeof(response->error_message), decoded.error_message);
     copy_text(response->output_text, sizeof(response->output_text), decoded.output_text);
     response->result_artifact = decoded.result_artifact;
+    response->conv2d_stats_element_count = decoded.conv2d_stats_element_count;
+    response->conv2d_stats_sum = decoded.conv2d_stats_sum;
+    response->conv2d_stats_sum_squares = decoded.conv2d_stats_sum_squares;
+    response->timing.dispatch_ms = decoded.timing.dispatch_ms;
+    response->timing.task_window_ms = decoded.timing.task_window_ms;
+    response->timing.aggregate_ms = decoded.timing.aggregate_ms;
 
     if (!decoded.output_values.empty()) {
         const std::size_t byte_count = decoded.output_values.size() * sizeof(float);
@@ -565,6 +575,41 @@ void fill_response(const ClientResponseData& decoded, SwcResponse* response) {
             response->output_length = 0;
             response->output_vector.length = 0;
             copy_text(response->error_message, sizeof(response->error_message), "unable to allocate the response output buffer");
+        }
+    }
+
+    if (!decoded.conv2d_stats_samples.empty()) {
+        const std::size_t byte_count = decoded.conv2d_stats_samples.size() * sizeof(float);
+        response->conv2d_stats_samples = static_cast<float*>(std::malloc(byte_count));
+        if (response->conv2d_stats_samples != nullptr) {
+            std::memcpy(response->conv2d_stats_samples, decoded.conv2d_stats_samples.data(), byte_count);
+            response->conv2d_stats_sample_count = static_cast<std::uint32_t>(decoded.conv2d_stats_samples.size());
+        } else {
+            response->conv2d_stats_sample_count = 0;
+            copy_text(response->error_message, sizeof(response->error_message), "unable to allocate conv2d stats samples");
+        }
+    }
+
+    if (!decoded.timing.workers.empty()) {
+        const std::size_t byte_count = decoded.timing.workers.size() * sizeof(SwcWorkerTiming);
+        response->timing.workers = static_cast<SwcWorkerTiming*>(std::malloc(byte_count));
+        if (response->timing.workers != nullptr) {
+            std::memset(response->timing.workers, 0, byte_count);
+            response->timing.worker_count = static_cast<std::uint32_t>(decoded.timing.workers.size());
+            for (std::size_t index = 0; index < decoded.timing.workers.size(); ++index) {
+                const WorkerTimingData& source = decoded.timing.workers[index];
+                SwcWorkerTiming& target = response->timing.workers[index];
+                copy_text(target.node_id, sizeof(target.node_id), source.node_id);
+                copy_text(target.task_id, sizeof(target.task_id), source.task_id);
+                copy_text(target.slice, sizeof(target.slice), source.slice);
+                target.wall_ms = source.wall_ms;
+                target.artifact_fetch_ms = source.artifact_fetch_ms;
+                target.computation_ms = source.computation_ms;
+                target.peripheral_ms = source.peripheral_ms;
+            }
+        } else {
+            response->timing.worker_count = 0;
+            copy_text(response->error_message, sizeof(response->error_message), "unable to allocate response timing workers");
         }
     }
 }
@@ -843,6 +888,7 @@ int SWC_CALL swc_request_conv2d(
     const SwcRequestOptions* options,
     const char* size,
     const SwcConv2dShape* shape,
+    const SwcConv2dRequestOptions* conv2d_options,
     SwcResponse* out_response,
     SwcRequestAcceptedCallback on_request_accepted,
     void* user_data,
@@ -897,6 +943,7 @@ int SWC_CALL swc_request_conv2d(
                 timestamp_ms,
                 iteration_count,
                 *shape,
+                conv2d_options,
                 error_message,
                 error_message_capacity);
         },
@@ -992,6 +1039,12 @@ void SWC_CALL swc_reset_response(SwcResponse* response) {
     }
     if (response->output_vector.values != nullptr) {
         std::free(response->output_vector.values);
+    }
+    if (response->conv2d_stats_samples != nullptr) {
+        std::free(response->conv2d_stats_samples);
+    }
+    if (response->timing.workers != nullptr) {
+        std::free(response->timing.workers);
     }
     swc::clear_response(response);
 }

@@ -35,16 +35,16 @@ internal static class WindowBranding
         }
 
         var titleBar = appWindow.TitleBar;
-        titleBar.BackgroundColor = ColorHelper.FromArgb(255, 243, 244, 246);
-        titleBar.ForegroundColor = ColorHelper.FromArgb(255, 21, 24, 28);
+        titleBar.BackgroundColor = Colors.Transparent;
+        titleBar.ForegroundColor = ColorHelper.FromArgb(255, 27, 29, 46);
         titleBar.ButtonBackgroundColor = Colors.Transparent;
-        titleBar.ButtonForegroundColor = ColorHelper.FromArgb(255, 21, 24, 28);
-        titleBar.ButtonHoverBackgroundColor = ColorHelper.FromArgb(255, 236, 239, 243);
-        titleBar.ButtonHoverForegroundColor = ColorHelper.FromArgb(255, 21, 24, 28);
-        titleBar.ButtonPressedBackgroundColor = ColorHelper.FromArgb(255, 228, 230, 235);
-        titleBar.ButtonPressedForegroundColor = ColorHelper.FromArgb(255, 21, 24, 28);
+        titleBar.ButtonForegroundColor = ColorHelper.FromArgb(255, 27, 29, 46);
+        titleBar.ButtonHoverBackgroundColor = ColorHelper.FromArgb(255, 236, 237, 252);
+        titleBar.ButtonHoverForegroundColor = ColorHelper.FromArgb(255, 27, 29, 46);
+        titleBar.ButtonPressedBackgroundColor = ColorHelper.FromArgb(255, 217, 219, 239);
+        titleBar.ButtonPressedForegroundColor = ColorHelper.FromArgb(255, 27, 29, 46);
         titleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
-        titleBar.InactiveBackgroundColor = ColorHelper.FromArgb(255, 248, 248, 248);
-        titleBar.InactiveForegroundColor = ColorHelper.FromArgb(255, 122, 126, 135);
+        titleBar.InactiveBackgroundColor = Colors.Transparent;
+        titleBar.InactiveForegroundColor = ColorHelper.FromArgb(255, 115, 118, 154);
     }
 }

@@ -308,6 +308,28 @@ def _from_pb_conv2d_result_payload(payload: runtime_pb2.Conv2dResultPayload):
     )
 
 
+def _to_pb_worker_timing(payload) -> runtime_pb2.WorkerTiming:
+    return runtime_pb2.WorkerTiming(
+        node_id=payload.node_id,
+        task_id=payload.task_id,
+        slice=payload.slice,
+        wall_ms=payload.wall_ms,
+        artifact_fetch_ms=payload.artifact_fetch_ms,
+        computation_ms=payload.computation_ms,
+        peripheral_ms=payload.peripheral_ms,
+    )
+
+
+def _to_pb_response_timing(payload) -> runtime_pb2.ResponseTiming:
+    timing = runtime_pb2.ResponseTiming(
+        dispatch_ms=payload.dispatch_ms,
+        task_window_ms=payload.task_window_ms,
+        aggregate_ms=payload.aggregate_ms,
+    )
+    timing.workers.extend(_to_pb_worker_timing(worker) for worker in payload.workers)
+    return timing
+
+
 def _from_pb_worker_timing(payload: runtime_pb2.WorkerTiming):
     runtime = _runtime()
     return runtime.WorkerTiming(
@@ -445,6 +467,10 @@ def encode_envelope(message) -> bytes:
         if message.client_response.result_artifact is not None:
             envelope.client_response.result_artifact.CopyFrom(
                 _to_pb_artifact_descriptor(message.client_response.result_artifact)
+            )
+        if message.client_response.timing is not None:
+            envelope.client_response.timing.CopyFrom(
+                _to_pb_response_timing(message.client_response.timing)
             )
     elif message.kind == runtime.MessageKind.TASK_ASSIGN:
         if message.task_assign is None:

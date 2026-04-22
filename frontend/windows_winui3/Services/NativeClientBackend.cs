@@ -13,11 +13,20 @@ public sealed class NativeClientBackend : IDisposable
     private const ushort DefaultTcpPort = 52020;
     private const string DefaultClientName = "windows winui3 client";
     private const string DefaultFreeContentMethod = "free_content";
+    private const string Conv2dMethod = "conv2d";
     private const int ErrorCapacity = 2048;
     private const uint SmallVectorLength = 4096;
     private const uint MidVectorLength = 16384;
     private const uint LargeVectorLength = 32768;
+    private const uint Conv2dClientResponseFull = 0;
+    private const uint Conv2dClientResponseStatsOnly = 1;
+    private const uint DefaultConv2dStatsMaxSamples = 16;
+    private const int DefaultUploadChunkSize = 512 * 1024;
     private const double ArtifactTransferTimeoutSeconds = 3600.0;
+    private const ulong DefaultConv2dWeightSeed = 0x0FEDCBA987654321UL;
+    private const ulong SplitMix64Gamma = 0x9E3779B97F4A7C15UL;
+    private const ulong SplitMix64Mix1 = 0xBF58476D1CE4E5B9UL;
+    private const ulong SplitMix64Mix2 = 0x94D049BB133111EBUL;
 
     private static readonly SwcRequestAcceptedCallback RequestAcceptedCallbackThunk = HandleRequestAccepted;
 
@@ -58,12 +67,25 @@ public sealed class NativeClientBackend : IDisposable
         string clientName,
         string size,
         Conv2dRequestShape shape,
+        uint clientResponseMode,
+        uint statsMaxSamples,
         uint iterationCount,
         string? objectId,
         string? streamId,
+        string? preferredOutputName,
         Action<RequestAcceptedSummary>? onAccepted = null)
     {
-        return await Task.Run(() => SendConv2d(clientName, size, shape, iterationCount, objectId, streamId, onAccepted));
+        return await Task.Run(() => SendConv2d(
+            clientName,
+            size,
+            shape,
+            clientResponseMode,
+            statsMaxSamples,
+            iterationCount,
+            objectId,
+            streamId,
+            preferredOutputName,
+            onAccepted));
     }
 
     public void Disconnect()
@@ -151,6 +173,9 @@ public sealed class NativeClientBackend : IDisposable
         var vectorLength = ResolveGemvVectorLength(resolvedSize);
         var vectorBuffer = new SwcVectorBuffer();
         var response = CreateResponse();
+        var requestStartedAt = Stopwatch.GetTimestamp();
+        RequestAcceptedSummary? acceptedSummary = null;
+        long acceptedAt = 0;
         GCHandle callbackHandle = default;
         try
         {
@@ -164,7 +189,14 @@ public sealed class NativeClientBackend : IDisposable
                 objectId,
                 streamId);
             var nativeOptions = options.Value;
-            var callbackUserData = PrepareAcceptedCallback(onAccepted, out callbackHandle);
+            var callbackUserData = PrepareAcceptedCallback(
+                summary =>
+                {
+                    acceptedSummary = summary;
+                    acceptedAt = Stopwatch.GetTimestamp();
+                    onAccepted?.Invoke(summary);
+                },
+                out callbackHandle);
 
             EnsureNativeCall(
                 error => swc_request_gemv(
@@ -180,7 +212,14 @@ public sealed class NativeClientBackend : IDisposable
                     ErrorCapacity),
                 "send the fixed-matrix-vector request");
 
-            return BuildRequestSummary(response);
+            return BuildRequestSummary(
+                response,
+                requestStartedAt,
+                acceptedAt,
+                Stopwatch.GetTimestamp(),
+                acceptedSummary,
+                preferredOutputName: null,
+                conv2dCoordinator: null);
         }
         finally
         {
@@ -205,6 +244,9 @@ public sealed class NativeClientBackend : IDisposable
         EnsureConnected();
 
         var response = CreateResponse();
+        var requestStartedAt = Stopwatch.GetTimestamp();
+        RequestAcceptedSummary? acceptedSummary = null;
+        long acceptedAt = 0;
         GCHandle callbackHandle = default;
         try
         {
@@ -216,7 +258,14 @@ public sealed class NativeClientBackend : IDisposable
             var nativeOptions = options.Value;
 
             var resolvedMethod = string.IsNullOrWhiteSpace(method) ? DefaultFreeContentMethod : method.Trim();
-            var callbackUserData = PrepareAcceptedCallback(onAccepted, out callbackHandle);
+            var callbackUserData = PrepareAcceptedCallback(
+                summary =>
+                {
+                    acceptedSummary = summary;
+                    acceptedAt = Stopwatch.GetTimestamp();
+                    onAccepted?.Invoke(summary);
+                },
+                out callbackHandle);
             EnsureNativeCall(
                 error => swc_request_free_content(
                     _handle,
@@ -230,7 +279,14 @@ public sealed class NativeClientBackend : IDisposable
                     ErrorCapacity),
                 "send the free-content request");
 
-            return BuildRequestSummary(response);
+            return BuildRequestSummary(
+                response,
+                requestStartedAt,
+                acceptedAt,
+                Stopwatch.GetTimestamp(),
+                acceptedSummary,
+                preferredOutputName: null,
+                conv2dCoordinator: null);
         }
         finally
         {
@@ -246,14 +302,23 @@ public sealed class NativeClientBackend : IDisposable
         string clientName,
         string size,
         Conv2dRequestShape shape,
+        uint clientResponseMode,
+        uint statsMaxSamples,
         uint iterationCount,
         string? objectId,
         string? streamId,
+        string? preferredOutputName,
         Action<RequestAcceptedSummary>? onAccepted)
     {
         EnsureConnected();
 
         var response = CreateResponse();
+        var requestStartedAt = Stopwatch.GetTimestamp();
+        RequestAcceptedSummary? acceptedSummary = null;
+        long acceptedAt = 0;
+        var weightBytes = GenerateDefaultConv2dWeightBytes(shape, DefaultConv2dWeightSeed);
+        var weightChecksum = ComputeSha256Hex(weightBytes);
+        var coordinator = new Conv2dTransferCoordinator(weightBytes, weightChecksum, preferredOutputName);
         GCHandle callbackHandle = default;
         try
         {
@@ -273,22 +338,57 @@ public sealed class NativeClientBackend : IDisposable
                 padding = shape.Padding,
                 stride = shape.Stride,
             };
+            var conv2dOptions = new SwcConv2dRequestOptions
+            {
+                client_response_mode = clientResponseMode,
+                stats_max_samples = clientResponseMode == Conv2dClientResponseStatsOnly
+                    ? (statsMaxSamples == 0 ? DefaultConv2dStatsMaxSamples : statsMaxSamples)
+                    : 0,
+                upload_size_bytes = (ulong)weightBytes.Length,
+                upload_checksum = Marshal.StringToCoTaskMemUTF8(weightChecksum),
+            };
 
-            var callbackUserData = PrepareAcceptedCallback(onAccepted, out callbackHandle);
-            EnsureNativeCall(
-                error => swc_request_conv2d(
-                    _handle,
-                    ref nativeOptions,
-                    string.IsNullOrWhiteSpace(size) ? "small" : size.Trim(),
-                    ref nativeShape,
-                    ref response,
-                    onAccepted is null ? null : RequestAcceptedCallbackThunk,
-                    callbackUserData,
-                    error,
-                    ErrorCapacity),
-                "send the conv2d request");
+            try
+            {
+                var callbackUserData = PrepareAcceptedCallback(
+                    summary =>
+                    {
+                        acceptedSummary = summary;
+                        acceptedAt = Stopwatch.GetTimestamp();
+                        coordinator.OnAccepted(summary);
+                        onAccepted?.Invoke(summary);
+                    },
+                    out callbackHandle);
+                EnsureNativeCall(
+                    error => swc_request_conv2d(
+                        _handle,
+                        ref nativeOptions,
+                        string.IsNullOrWhiteSpace(size) ? "small" : size.Trim(),
+                        ref nativeShape,
+                        ref conv2dOptions,
+                        ref response,
+                        RequestAcceptedCallbackThunk,
+                        callbackUserData,
+                        error,
+                        ErrorCapacity),
+                    "send the conv2d request");
+            }
+            finally
+            {
+                if (conv2dOptions.upload_checksum != IntPtr.Zero)
+                {
+                    Marshal.FreeCoTaskMem(conv2dOptions.upload_checksum);
+                }
+            }
 
-            return BuildRequestSummary(response);
+            return BuildRequestSummary(
+                response,
+                requestStartedAt,
+                acceptedAt,
+                Stopwatch.GetTimestamp(),
+                acceptedSummary,
+                preferredOutputName,
+                coordinator);
         }
         finally
         {
@@ -297,10 +397,18 @@ public sealed class NativeClientBackend : IDisposable
                 callbackHandle.Free();
             }
             swc_reset_response(ref response);
+            coordinator.Dispose();
         }
     }
 
-    private static RequestSummary BuildRequestSummary(SwcResponse response)
+    private static RequestSummary BuildRequestSummary(
+        SwcResponse response,
+        long requestStartedAt,
+        long acceptedAt,
+        long responseCompletedAt,
+        RequestAcceptedSummary? acceptedSummary,
+        string? preferredOutputName,
+        Conv2dTransferCoordinator? conv2dCoordinator)
     {
         var method = DecodeUtf8(response.method);
         var requestId = DecodeUtf8(response.request_id);
@@ -311,13 +419,23 @@ public sealed class NativeClientBackend : IDisposable
                 ArtifactId: artifactId,
                 ContentType: DecodeUtf8(response.result_artifact.content_type),
                 SizeBytes: response.result_artifact.size_bytes,
+                Checksum: DecodeUtf8(response.result_artifact.checksum),
                 ProducerNodeId: DecodeUtf8(response.result_artifact.producer_node_id),
                 TransferHost: DecodeUtf8(response.result_artifact.transfer_host),
                 TransferPort: response.result_artifact.transfer_port,
                 ChunkSize: response.result_artifact.chunk_size,
                 Ready: response.result_artifact.ready != 0);
+        var outputValues = CopyFloatValues(response.output_vector.values, response.output_vector.length);
+        var conv2dStats = BuildConv2dStats(response);
+        var timing = BuildResponseTiming(response.timing);
+        var materialization = conv2dCoordinator is not null
+            ? conv2dCoordinator.MaterializeOutput(method, requestId, artifact, outputValues, conv2dStats)
+            : TryMaterializeOutput(method, requestId, artifact, preferredOutputName, outputValues, conv2dStats);
 
-        var artifactDownload = TryDownloadArtifact(method, requestId, artifact);
+        var requestAcceptLatencyMs = acceptedAt > 0 ? ElapsedMilliseconds(requestStartedAt, acceptedAt) : 0;
+        var clientElapsedMs = acceptedAt > 0 ? ElapsedMilliseconds(acceptedAt, responseCompletedAt) : 0;
+        var transmissionOverheadMs = Math.Max(0, clientElapsedMs - (long)response.elapsed_ms);
+
         return new RequestSummary(
             RequestId: requestId,
             Method: method,
@@ -334,11 +452,18 @@ public sealed class NativeClientBackend : IDisposable
             ClientId: DecodeUtf8(response.client_id),
             IterationCount: response.iteration_count,
             ElapsedMs: response.elapsed_ms,
-            OutputValues: CopyFloatValues(response.output_vector.values, response.output_vector.length),
+            RequestAcceptLatencyMs: requestAcceptLatencyMs,
+            ClientElapsedMs: clientElapsedMs,
+            TransmissionOverheadMs: transmissionOverheadMs,
+            OutputValues: outputValues,
             ResultArtifact: artifact,
-            LocalArtifactPath: artifactDownload.LocalPath,
-            ArtifactDownloaded: artifactDownload.Downloaded,
-            ArtifactDownloadError: artifactDownload.ErrorMessage);
+            Conv2dStats: conv2dStats,
+            Timing: timing,
+            AcceptedSummary: acceptedSummary,
+            LocalOutputPath: materialization.LocalPath,
+            OutputSaved: materialization.Saved,
+            OutputSaveError: materialization.ErrorMessage,
+            OutputChecksum: materialization.Checksum);
     }
 
     private static IntPtr PrepareAcceptedCallback(Action<RequestAcceptedSummary>? onAccepted, out GCHandle callbackHandle)
@@ -361,6 +486,10 @@ public sealed class NativeClientBackend : IDisposable
         IntPtr objectId,
         IntPtr clientId,
         ulong acceptedTimestampMs,
+        IntPtr uploadId,
+        IntPtr downloadId,
+        IntPtr dataEndpointHost,
+        uint dataEndpointPort,
         IntPtr userData)
     {
         if (userData == IntPtr.Zero)
@@ -383,7 +512,11 @@ public sealed class NativeClientBackend : IDisposable
                 Size: Marshal.PtrToStringUTF8(size) ?? string.Empty,
                 ObjectId: Marshal.PtrToStringUTF8(objectId) ?? string.Empty,
                 ClientId: Marshal.PtrToStringUTF8(clientId) ?? string.Empty,
-                AcceptedTimestampMs: acceptedTimestampMs));
+                AcceptedTimestampMs: acceptedTimestampMs,
+                UploadId: Marshal.PtrToStringUTF8(uploadId) ?? string.Empty,
+                DownloadId: Marshal.PtrToStringUTF8(downloadId) ?? string.Empty,
+                DataEndpointHost: Marshal.PtrToStringUTF8(dataEndpointHost) ?? string.Empty,
+                DataEndpointPort: dataEndpointPort));
         }
         catch
         {
@@ -391,40 +524,129 @@ public sealed class NativeClientBackend : IDisposable
         }
     }
 
-    private static ArtifactDownloadResult TryDownloadArtifact(string method, string requestId, RequestArtifact? artifact)
+    private static ResponseTimingSummary? BuildResponseTiming(SwcResponseTiming timing)
     {
-        if (artifact is null)
+        if (timing.worker_count == 0
+            && timing.dispatch_ms == 0
+            && timing.task_window_ms == 0
+            && timing.aggregate_ms == 0)
         {
-            return ArtifactDownloadResult.None;
+            return null;
         }
-        if (!artifact.Ready)
+
+        var workers = new List<WorkerTimingSummary>(checked((int)timing.worker_count));
+        if (timing.workers != IntPtr.Zero)
         {
-            return new ArtifactDownloadResult(null, false, "artifact is not marked ready yet");
+            var stride = Marshal.SizeOf<SwcWorkerTiming>();
+            for (var index = 0; index < timing.worker_count; index++)
+            {
+                var pointer = IntPtr.Add(timing.workers, checked(index * stride));
+                var worker = Marshal.PtrToStructure<SwcWorkerTiming>(pointer);
+                workers.Add(new WorkerTimingSummary(
+                    NodeId: DecodeUtf8(worker.node_id),
+                    TaskId: DecodeUtf8(worker.task_id),
+                    Slice: DecodeUtf8(worker.slice),
+                    WallMs: worker.wall_ms,
+                    ArtifactFetchMs: worker.artifact_fetch_ms,
+                    ComputationMs: worker.computation_ms,
+                    PeripheralMs: worker.peripheral_ms));
+            }
         }
-        if (string.IsNullOrWhiteSpace(artifact.TransferHost) || artifact.TransferPort == 0)
+
+        return new ResponseTimingSummary(
+            DispatchMs: timing.dispatch_ms,
+            TaskWindowMs: timing.task_window_ms,
+            AggregateMs: timing.aggregate_ms,
+            Workers: workers);
+    }
+
+    private static Conv2dStatsSummary? BuildConv2dStats(SwcResponse response)
+    {
+        var samples = CopyFloatValues(response.conv2d_stats_samples, response.conv2d_stats_sample_count);
+        if (response.conv2d_stats_element_count == 0 && samples.Length == 0)
         {
-            return new ArtifactDownloadResult(null, false, "artifact has no usable transfer address");
+            return null;
+        }
+
+        return new Conv2dStatsSummary(
+            StatsElementCount: response.conv2d_stats_element_count,
+            StatsSum: response.conv2d_stats_sum,
+            StatsSumSquares: response.conv2d_stats_sum_squares,
+            StatsSamples: samples);
+    }
+
+    private static OutputMaterializationResult TryMaterializeOutput(
+        string method,
+        string requestId,
+        RequestArtifact? artifact,
+        string? preferredOutputName,
+        IReadOnlyList<float> outputValues,
+        Conv2dStatsSummary? conv2dStats)
+    {
+        if (artifact is not null)
+        {
+            if (!artifact.Ready)
+            {
+                return new OutputMaterializationResult(null, false, "artifact is not marked ready yet", string.Empty);
+            }
+            if (string.IsNullOrWhiteSpace(artifact.TransferHost) || artifact.TransferPort == 0)
+            {
+                return new OutputMaterializationResult(null, false, "artifact has no usable transfer address", string.Empty);
+            }
+
+            try
+            {
+                var destinationPath = BuildOutputDestinationPath(method, requestId, artifact.ContentType, preferredOutputName);
+                var checksum = DownloadArtifactToFile(artifact, destinationPath);
+                return new OutputMaterializationResult(destinationPath, true, string.Empty, checksum);
+            }
+            catch (Exception ex)
+            {
+                return new OutputMaterializationResult(null, false, ex.Message, string.Empty);
+            }
+        }
+
+        if (string.Equals(method, DefaultFreeContentMethod, StringComparison.OrdinalIgnoreCase)
+            || outputValues.Count == 0
+            || (string.Equals(method, Conv2dMethod, StringComparison.OrdinalIgnoreCase)
+                && conv2dStats is not null
+                && conv2dStats.StatsElementCount > 0))
+        {
+            return OutputMaterializationResult.None;
         }
 
         try
         {
-            var destinationPath = BuildArtifactDestinationPath(method, requestId, artifact);
-            DownloadArtifactToFile(artifact, destinationPath);
-            return new ArtifactDownloadResult(destinationPath, true, string.Empty);
+            var destinationPath = BuildOutputDestinationPath(method, requestId, "application/octet-stream", preferredOutputName);
+            File.WriteAllBytes(destinationPath, FloatValuesToBytes(outputValues));
+            return new OutputMaterializationResult(
+                destinationPath,
+                true,
+                string.Empty,
+                ComputeSha256Hex(File.ReadAllBytes(destinationPath)));
         }
         catch (Exception ex)
         {
-            return new ArtifactDownloadResult(null, false, ex.Message);
+            return new OutputMaterializationResult(null, false, ex.Message, string.Empty);
         }
     }
 
-    private static string BuildArtifactDestinationPath(string method, string requestId, RequestArtifact artifact)
+    private static string BuildOutputDestinationPath(string method, string requestId, string contentType, string? preferredOutputName)
     {
         var downloadDirectory = ResolveDownloadDirectory();
         Directory.CreateDirectory(downloadDirectory);
 
-        var suffix = ResolveArtifactSuffix(method, artifact.ContentType);
-        var baseName = SanitizeFileComponent($"{method}-{requestId}", "artifact");
+        var suffix = ResolveOutputSuffix(method, contentType);
+        string baseName;
+        if (!string.IsNullOrWhiteSpace(preferredOutputName))
+        {
+            (baseName, suffix) = ResolvePreferredOutputBasename(preferredOutputName, suffix);
+        }
+        else
+        {
+            baseName = SanitizeFileComponent($"{method}-{requestId}", "response");
+        }
+
         var candidate = Path.Combine(downloadDirectory, $"{baseName}{suffix}");
         if (!File.Exists(candidate))
         {
@@ -440,7 +662,7 @@ public sealed class NativeClientBackend : IDisposable
             }
         }
 
-        throw new IOException("Unable to allocate a unique artifact file name in the download directory.");
+        throw new IOException("Unable to allocate a unique output file name in the download directory.");
     }
 
     private static string ResolveDownloadDirectory()
@@ -448,7 +670,7 @@ public sealed class NativeClientBackend : IDisposable
         return "download";
     }
 
-    private static string ResolveArtifactSuffix(string method, string contentType)
+    private static string ResolveOutputSuffix(string method, string contentType)
     {
         if ((!string.IsNullOrWhiteSpace(contentType) && contentType.StartsWith("text/", StringComparison.OrdinalIgnoreCase))
             || string.Equals(method, DefaultFreeContentMethod, StringComparison.OrdinalIgnoreCase))
@@ -457,6 +679,23 @@ public sealed class NativeClientBackend : IDisposable
         }
 
         return ".bin";
+    }
+
+    private static (string BaseName, string Suffix) ResolvePreferredOutputBasename(string preferredOutputName, string defaultSuffix)
+    {
+        var leafName = Path.GetFileName(preferredOutputName.Trim());
+        if (string.IsNullOrWhiteSpace(leafName))
+        {
+            return ("response", defaultSuffix);
+        }
+
+        var explicitSuffix = Path.GetExtension(leafName).ToLowerInvariant();
+        if (explicitSuffix is ".bin" or ".txt")
+        {
+            return (SanitizeFileComponent(Path.GetFileNameWithoutExtension(leafName), "response"), explicitSuffix);
+        }
+
+        return (SanitizeFileComponent(leafName, "response"), defaultSuffix);
     }
 
     private static string SanitizeFileComponent(string value, string fallback)
@@ -472,25 +711,51 @@ public sealed class NativeClientBackend : IDisposable
         return string.IsNullOrWhiteSpace(sanitized) ? fallback : sanitized;
     }
 
-    private static void DownloadArtifactToFile(RequestArtifact artifact, string destinationPath)
+    private static byte[] FloatValuesToBytes(IReadOnlyList<float> values)
     {
-        var requestPayload = Encoding.UTF8.GetBytes(artifact.ArtifactId);
-        var tmpPath = $"{destinationPath}.tmp";
-        Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
+        if (values.Count == 0)
+        {
+            return [];
+        }
 
+        var output = new byte[values.Count * sizeof(float)];
+        if (values is float[] floatArray)
+        {
+            Buffer.BlockCopy(floatArray, 0, output, 0, output.Length);
+            return output;
+        }
+
+        for (var index = 0; index < values.Count; index++)
+        {
+            var raw = BitConverter.SingleToUInt32Bits(values[index]);
+            BinaryPrimitives.WriteUInt32LittleEndian(output.AsSpan(index * sizeof(float), sizeof(float)), raw);
+        }
+        return output;
+    }
+
+    private static string DownloadArtifactToFile(RequestArtifact artifact, string destinationPath)
+    {
         using var client = new TcpClient();
         client.ReceiveTimeout = (int)TimeSpan.FromSeconds(ArtifactTransferTimeoutSeconds).TotalMilliseconds;
         client.SendTimeout = client.ReceiveTimeout;
         client.Connect(artifact.TransferHost, checked((int)artifact.TransferPort));
 
         using var stream = client.GetStream();
-        stream.Write(BuildArtifactRequest(requestPayload));
+        return DownloadFromOpenStream(stream, artifact.ArtifactId, destinationPath, artifact.SizeBytes);
+    }
+
+    private static string DownloadFromOpenStream(NetworkStream stream, string downloadId, string destinationPath, ulong? expectedSizeBytes = null)
+    {
+        var requestPayload = Encoding.UTF8.GetBytes(downloadId);
+        stream.Write(BuildDownloadRequest(requestPayload));
+
+        var tmpPath = $"{destinationPath}.tmp";
+        Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
 
         var headerPrefix = ReadExactly(stream, 6);
         ValidateHeaderPrefix(headerPrefix);
         var messageType = headerPrefix[5];
         string checksum;
-        string contentType;
         ulong declaredSizeBytes;
 
         if (messageType == 2)
@@ -501,66 +766,69 @@ public sealed class NativeClientBackend : IDisposable
             var contentTypeLength = BinaryPrimitives.ReadUInt32BigEndian(initHeader.AsSpan(22, 4));
             var payload = ReadExactly(stream, checked((int)(checksumLength + contentTypeLength)));
             checksum = Encoding.UTF8.GetString(payload, 0, checked((int)checksumLength));
-            contentType = Encoding.UTF8.GetString(payload, checked((int)checksumLength), checked((int)contentTypeLength));
+            _ = Encoding.UTF8.GetString(payload, checked((int)checksumLength), checked((int)contentTypeLength));
         }
         else if (messageType == 5)
         {
             ThrowArtifactServerError(stream, headerPrefix);
-            return;
+            return string.Empty;
         }
         else
         {
             throw new InvalidDataException("Unknown initial frame type on the artifact download channel.");
         }
 
-        using var fileStream = File.Create(tmpPath);
-        using var sha256 = SHA256.Create();
         ulong bytesWritten = 0;
-
-        while (true)
+        string digest;
+        using (var fileStream = File.Create(tmpPath))
+        using (var sha256 = SHA256.Create())
         {
-            headerPrefix = ReadExactly(stream, 6);
-            ValidateHeaderPrefix(headerPrefix);
-            messageType = headerPrefix[5];
-
-            if (messageType == 3)
+            while (true)
             {
-                var chunkHeader = Combine(headerPrefix, ReadExactly(stream, 12));
-                var length = BinaryPrimitives.ReadUInt32BigEndian(chunkHeader.AsSpan(14, 4));
-                var payload = ReadExactly(stream, checked((int)length));
-                fileStream.Write(payload);
-                sha256.TransformBlock(payload, 0, payload.Length, null, 0);
-                bytesWritten += (ulong)payload.Length;
-                continue;
-            }
+                headerPrefix = ReadExactly(stream, 6);
+                ValidateHeaderPrefix(headerPrefix);
+                messageType = headerPrefix[5];
 
-            if (messageType == 4)
-            {
-                var endHeader = Combine(headerPrefix, ReadExactly(stream, 8));
-                var finalSize = BinaryPrimitives.ReadUInt64BigEndian(endHeader.AsSpan(6, 8));
-                if (finalSize != bytesWritten)
+                if (messageType == 3)
                 {
-                    throw new InvalidDataException("Artifact end-frame size does not match the bytes downloaded.");
+                    var chunkHeader = Combine(headerPrefix, ReadExactly(stream, 12));
+                    var length = BinaryPrimitives.ReadUInt32BigEndian(chunkHeader.AsSpan(14, 4));
+                    var payload = ReadExactly(stream, checked((int)length));
+                    fileStream.Write(payload);
+                    sha256.TransformBlock(payload, 0, payload.Length, null, 0);
+                    bytesWritten += (ulong)payload.Length;
+                    continue;
                 }
-                break;
+
+                if (messageType == 4)
+                {
+                    var endHeader = Combine(headerPrefix, ReadExactly(stream, 8));
+                    var finalSize = BinaryPrimitives.ReadUInt64BigEndian(endHeader.AsSpan(6, 8));
+                    if (finalSize != bytesWritten)
+                    {
+                        throw new InvalidDataException("Artifact end-frame size does not match the bytes downloaded.");
+                    }
+                    break;
+                }
+
+                if (messageType == 5)
+                {
+                    ThrowArtifactServerError(stream, headerPrefix);
+                    return string.Empty;
+                }
+
+                throw new InvalidDataException("Unknown data frame type on the artifact download channel.");
             }
 
-            if (messageType == 5)
-            {
-                ThrowArtifactServerError(stream, headerPrefix);
-                return;
-            }
-
-            throw new InvalidDataException("Unknown data frame type on the artifact download channel.");
+            sha256.TransformFinalBlock([], 0, 0);
+            digest = Convert.ToHexString(sha256.Hash ?? []).ToLowerInvariant();
         }
 
-        sha256.TransformFinalBlock([], 0, 0);
-        var digest = Convert.ToHexString(sha256.Hash ?? []).ToLowerInvariant();
         if (!string.Equals(digest, checksum, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidDataException("artifact checksum mismatch");
         }
-        if (bytesWritten != artifact.SizeBytes || bytesWritten != declaredSizeBytes)
+        if ((expectedSizeBytes.HasValue && bytesWritten != expectedSizeBytes.Value) || bytesWritten != declaredSizeBytes)
         {
             throw new InvalidDataException("artifact size mismatch");
         }
@@ -570,9 +838,10 @@ public sealed class NativeClientBackend : IDisposable
             File.Delete(destinationPath);
         }
         File.Move(tmpPath, destinationPath);
+        return digest;
     }
 
-    private static byte[] BuildArtifactRequest(byte[] artifactIdBytes)
+    private static byte[] BuildDownloadRequest(byte[] artifactIdBytes)
     {
         var header = new byte[10];
         Encoding.ASCII.GetBytes("SWAD").CopyTo(header, 0);
@@ -580,6 +849,230 @@ public sealed class NativeClientBackend : IDisposable
         header[5] = 1;
         BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(6, 4), checked((uint)artifactIdBytes.Length));
         return Combine(header, artifactIdBytes);
+    }
+
+    private static byte[] BuildDeliverRequest(string uploadId, ulong sizeBytes, string checksum, string contentType)
+    {
+        var uploadIdBytes = Encoding.UTF8.GetBytes(uploadId);
+        var checksumBytes = Encoding.UTF8.GetBytes(checksum);
+        var contentTypeBytes = Encoding.UTF8.GetBytes(contentType);
+        var header = new byte[26];
+        Encoding.ASCII.GetBytes("SWAD").CopyTo(header, 0);
+        header[4] = 1;
+        header[5] = 6;
+        BinaryPrimitives.WriteUInt64BigEndian(header.AsSpan(6, 8), sizeBytes);
+        BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(14, 4), checked((uint)uploadIdBytes.Length));
+        BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(18, 4), checked((uint)checksumBytes.Length));
+        BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(22, 4), checked((uint)contentTypeBytes.Length));
+        return Combine(Combine(Combine(header, uploadIdBytes), checksumBytes), contentTypeBytes);
+    }
+
+    private static byte[] BuildChunkFrame(ulong offset, ReadOnlySpan<byte> payload)
+    {
+        var header = new byte[18];
+        Encoding.ASCII.GetBytes("SWAD").CopyTo(header, 0);
+        header[4] = 1;
+        header[5] = 3;
+        BinaryPrimitives.WriteUInt64BigEndian(header.AsSpan(6, 8), offset);
+        BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(14, 4), checked((uint)payload.Length));
+        return Combine(header, payload.ToArray());
+    }
+
+    private static byte[] BuildEndFrame(ulong sizeBytes)
+    {
+        var header = new byte[14];
+        Encoding.ASCII.GetBytes("SWAD").CopyTo(header, 0);
+        header[4] = 1;
+        header[5] = 4;
+        BinaryPrimitives.WriteUInt64BigEndian(header.AsSpan(6, 8), sizeBytes);
+        return header;
+    }
+
+    private static long ElapsedMilliseconds(long startTimestamp, long endTimestamp)
+    {
+        return (long)Math.Round((endTimestamp - startTimestamp) * 1000.0 / Stopwatch.Frequency);
+    }
+
+    private static string ComputeSha256Hex(byte[] payload)
+    {
+        using var sha256 = SHA256.Create();
+        return Convert.ToHexString(sha256.ComputeHash(payload)).ToLowerInvariant();
+    }
+
+    private static byte[] GenerateDefaultConv2dWeightBytes(Conv2dRequestShape shape, ulong seed)
+    {
+        var valueCount = checked((int)(shape.KernelSize * shape.KernelSize * shape.ChannelsIn * shape.ChannelsOut));
+        var output = new byte[checked(valueCount * sizeof(float))];
+        for (var index = 0; index < valueCount; index++)
+        {
+            var mixed = SplitMix64Value((ulong)index, seed);
+            var word = Float32WordFromValue(mixed);
+            BinaryPrimitives.WriteUInt32LittleEndian(output.AsSpan(index * sizeof(float), sizeof(float)), word);
+        }
+
+        return output;
+    }
+
+    private static ulong SplitMix64Value(ulong counter, ulong seed)
+    {
+        var value = unchecked(seed + ((counter + 1UL) * SplitMix64Gamma));
+        value = unchecked((value ^ (value >> 30)) * SplitMix64Mix1);
+        value = unchecked((value ^ (value >> 27)) * SplitMix64Mix2);
+        return value ^ (value >> 31);
+    }
+
+    private static uint Float32WordFromValue(ulong value)
+    {
+        var lower = (uint)(value & 0xFFFFFFFFUL);
+        var sign = (lower & 0x1U) << 31;
+        var mantissa = (lower >> 1) & 0x007FFFFFU;
+        return sign | 0x3F000000U | mantissa;
+    }
+
+    private sealed class Conv2dTransferCoordinator : IDisposable
+    {
+        private const string Conv2dWeightContentType = "application/x-superweb-conv2d-weight";
+
+        private readonly byte[] _weightBytes;
+        private readonly string _weightChecksum;
+        private readonly string? _preferredOutputName;
+
+        private TcpClient? _client;
+        private NetworkStream? _stream;
+        private string _downloadId = string.Empty;
+        private string _dataEndpointHost = string.Empty;
+        private uint _dataEndpointPort;
+        private Exception? _error;
+
+        public Conv2dTransferCoordinator(byte[] weightBytes, string weightChecksum, string? preferredOutputName)
+        {
+            _weightBytes = weightBytes;
+            _weightChecksum = weightChecksum;
+            _preferredOutputName = preferredOutputName;
+        }
+
+        public void OnAccepted(RequestAcceptedSummary summary)
+        {
+            _downloadId = summary.DownloadId;
+            _dataEndpointHost = summary.DataEndpointHost;
+            _dataEndpointPort = summary.DataEndpointPort;
+            if (string.IsNullOrWhiteSpace(summary.UploadId))
+            {
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(summary.DataEndpointHost) || summary.DataEndpointPort == 0)
+            {
+                _error = new InvalidOperationException("main did not advertise a data-plane endpoint for conv2d");
+                return;
+            }
+
+            try
+            {
+                EnsureOpenSocket(summary.DataEndpointHost, summary.DataEndpointPort);
+                Debug.Assert(_stream is not null);
+                _stream.Write(BuildDeliverRequest(summary.UploadId, (ulong)_weightBytes.Length, _weightChecksum, Conv2dWeightContentType));
+                ulong offset = 0;
+                while (offset < (ulong)_weightBytes.Length)
+                {
+                    var chunkLength = Math.Min(DefaultUploadChunkSize, _weightBytes.Length - (int)offset);
+                    _stream.Write(BuildChunkFrame(offset, _weightBytes.AsSpan((int)offset, chunkLength)));
+                    offset += (ulong)chunkLength;
+                }
+                _stream.Write(BuildEndFrame((ulong)_weightBytes.Length));
+            }
+            catch (Exception ex)
+            {
+                _error = ex;
+                Dispose();
+            }
+        }
+
+        public OutputMaterializationResult MaterializeOutput(
+            string method,
+            string requestId,
+            RequestArtifact? artifact,
+            IReadOnlyList<float> outputValues,
+            Conv2dStatsSummary? conv2dStats)
+        {
+            try
+            {
+                if (_error is not null)
+                {
+                    throw _error;
+                }
+
+                if (!string.IsNullOrWhiteSpace(_downloadId))
+                {
+                    if (_stream is null)
+                    {
+                        if (string.IsNullOrWhiteSpace(_dataEndpointHost) || _dataEndpointPort == 0)
+                        {
+                            throw new InvalidOperationException("main did not advertise a data-plane endpoint for conv2d download");
+                        }
+                        EnsureOpenSocket(_dataEndpointHost, _dataEndpointPort);
+                    }
+
+                    Debug.Assert(_stream is not null);
+                    var destinationPath = BuildOutputDestinationPath(
+                        method,
+                        requestId,
+                        artifact?.ContentType ?? "application/octet-stream",
+                        _preferredOutputName);
+                    var checksum = DownloadFromOpenStream(_stream, _downloadId, destinationPath, artifact?.SizeBytes);
+                    return new OutputMaterializationResult(destinationPath, true, string.Empty, checksum);
+                }
+
+                return TryMaterializeOutput(method, requestId, artifact, _preferredOutputName, outputValues, conv2dStats);
+            }
+            catch (Exception ex)
+            {
+                return new OutputMaterializationResult(null, false, ex.Message, string.Empty);
+            }
+            finally
+            {
+                Dispose();
+            }
+        }
+
+        public void Dispose()
+        {
+            try
+            {
+                _stream?.Dispose();
+            }
+            catch
+            {
+                // best effort
+            }
+
+            try
+            {
+                _client?.Close();
+            }
+            catch
+            {
+                // best effort
+            }
+
+            _stream = null;
+            _client = null;
+        }
+
+        private void EnsureOpenSocket(string host, uint port)
+        {
+            if (_stream is not null)
+            {
+                return;
+            }
+
+            _client = new TcpClient
+            {
+                ReceiveTimeout = (int)TimeSpan.FromSeconds(ArtifactTransferTimeoutSeconds).TotalMilliseconds,
+                SendTimeout = (int)TimeSpan.FromSeconds(ArtifactTransferTimeoutSeconds).TotalMilliseconds,
+            };
+            _client.Connect(host, checked((int)port));
+            _stream = _client.GetStream();
+        }
     }
 
     private static void ValidateHeaderPrefix(byte[] headerPrefix)
@@ -806,6 +1299,7 @@ public sealed class NativeClientBackend : IDisposable
         ref SwcRequestOptions options,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string size,
         ref SwcConv2dShape shape,
+        ref SwcConv2dRequestOptions conv2d_options,
         ref SwcResponse out_response,
         SwcRequestAcceptedCallback? on_request_accepted,
         IntPtr user_data,
@@ -842,6 +1336,10 @@ public sealed class NativeClientBackend : IDisposable
         IntPtr object_id,
         IntPtr client_id,
         ulong accepted_timestamp_ms,
+        IntPtr upload_id,
+        IntPtr download_id,
+        IntPtr data_endpoint_host,
+        uint data_endpoint_port,
         IntPtr user_data);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -880,6 +1378,15 @@ public sealed class NativeClientBackend : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct SwcConv2dRequestOptions
+    {
+        public uint client_response_mode;
+        public uint stats_max_samples;
+        public ulong upload_size_bytes;
+        public IntPtr upload_checksum;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct SwcVectorBuffer
     {
         public IntPtr values;
@@ -909,6 +1416,34 @@ public sealed class NativeClientBackend : IDisposable
         public uint transfer_port;
         public uint chunk_size;
         public byte ready;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SwcWorkerTiming
+    {
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 64)]
+        public byte[] node_id;
+
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 128)]
+        public byte[] task_id;
+
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 64)]
+        public byte[] slice;
+
+        public ulong wall_ms;
+        public ulong artifact_fetch_ms;
+        public ulong computation_ms;
+        public ulong peripheral_ms;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SwcResponseTiming
+    {
+        public ulong dispatch_ms;
+        public ulong task_window_ms;
+        public ulong aggregate_ms;
+        public IntPtr workers;
+        public uint worker_count;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -950,6 +1485,12 @@ public sealed class NativeClientBackend : IDisposable
         public byte[] output_text;
 
         public SwcArtifactDescriptor result_artifact;
+        public ulong conv2d_stats_element_count;
+        public double conv2d_stats_sum;
+        public double conv2d_stats_sum_squares;
+        public IntPtr conv2d_stats_samples;
+        public uint conv2d_stats_sample_count;
+        public SwcResponseTiming timing;
 
         public SwcVectorBuffer output_vector;
     }
@@ -1012,12 +1553,13 @@ public sealed class NativeClientBackend : IDisposable
         }
     }
 
-    private readonly record struct ArtifactDownloadResult(
+    private readonly record struct OutputMaterializationResult(
         string? LocalPath,
-        bool Downloaded,
-        string ErrorMessage)
+        bool Saved,
+        string ErrorMessage,
+        string Checksum)
     {
-        public static ArtifactDownloadResult None => new(null, false, string.Empty);
+        public static OutputMaterializationResult None => new(null, false, string.Empty, string.Empty);
     }
 }
 
@@ -1042,11 +1584,33 @@ public sealed record RequestArtifact(
     string ArtifactId,
     string ContentType,
     ulong SizeBytes,
+    string Checksum,
     string ProducerNodeId,
     string TransferHost,
     uint TransferPort,
     uint ChunkSize,
     bool Ready);
+
+public sealed record Conv2dStatsSummary(
+    ulong StatsElementCount,
+    double StatsSum,
+    double StatsSumSquares,
+    IReadOnlyList<float> StatsSamples);
+
+public sealed record WorkerTimingSummary(
+    string NodeId,
+    string TaskId,
+    string Slice,
+    ulong WallMs,
+    ulong ArtifactFetchMs,
+    ulong ComputationMs,
+    ulong PeripheralMs);
+
+public sealed record ResponseTimingSummary(
+    ulong DispatchMs,
+    ulong TaskWindowMs,
+    ulong AggregateMs,
+    IReadOnlyList<WorkerTimingSummary> Workers);
 
 public sealed record RequestSummary(
     string RequestId,
@@ -1064,11 +1628,18 @@ public sealed record RequestSummary(
     string ClientId,
     uint IterationCount,
     ulong ElapsedMs,
+    long RequestAcceptLatencyMs,
+    long ClientElapsedMs,
+    long TransmissionOverheadMs,
     IReadOnlyList<float> OutputValues,
     RequestArtifact? ResultArtifact,
-    string? LocalArtifactPath,
-    bool ArtifactDownloaded,
-    string ArtifactDownloadError);
+    Conv2dStatsSummary? Conv2dStats,
+    ResponseTimingSummary? Timing,
+    RequestAcceptedSummary? AcceptedSummary,
+    string? LocalOutputPath,
+    bool OutputSaved,
+    string OutputSaveError,
+    string OutputChecksum);
 
 public sealed record RequestAcceptedSummary(
     string RequestId,
@@ -1077,4 +1648,8 @@ public sealed record RequestAcceptedSummary(
     string Size,
     string ObjectId,
     string ClientId,
-    ulong AcceptedTimestampMs);
+    ulong AcceptedTimestampMs,
+    string UploadId,
+    string DownloadId,
+    string DataEndpointHost,
+    uint DataEndpointPort);

@@ -19,6 +19,7 @@ people actually launch.
 - `backend/python/superweb_client/`: shared Python backend used by current terminal frontends
 - `backend/python/tests/`: Python backend protocol and vector tests
 - `backend/windows_native/`: native Windows C++ backend used by the WinUI3 frontend
+- `tests/windows_native_harness/`: lightweight console harness used by the Windows offline smoke tests
 - `proto/`: client-local mirror of the current runtime proto, kept in sync with `backend/python/superweb_client/wire/proto/`
 - `frontend/termux/`: Termux-oriented Python terminal frontends
 - `frontend/windows_terminal/`: Windows terminal frontend and temporary firewall helper
@@ -38,6 +39,8 @@ Client/
 │   │   ├── superweb_client/
 │   │   └── tests/
 │   └── windows_native/
+├── tests/
+│   └── windows_native_harness/
 ├── download/
 ├── frontend/
 │   ├── termux/
@@ -100,10 +103,11 @@ For `gemv`, the client generates a deterministic
 generate the 2 GiB matrix; that matrix stays on the compute side of the
 cluster.
 
-For `conv2d`, the client sends a typed request that resolves to
-either the named `test` workload or the named `runtime` workload. The tensor
-and weight data remain on the cluster side; the client only selects the method,
-workload, and metadata such as `object_id` / `stream_id`.
+For `conv2d`, the client sends a typed request for the named `small`, `mid`,
+or `large` workload, uploads the deterministic weight tensor over the TCP data
+plane, and can either download the full result artifact or request a
+`stats_only` summary. `object_id` / `stream_id` still flow through as normal
+structured-request metadata.
 
 Every structured request can also include an `iteration_count`, which tells
 the cluster how many times to execute the same math before returning the final
@@ -190,7 +194,11 @@ That WinUI3 frontend uses the native Windows backend and presents requests and
 responses like a chat conversation, with both manual and automatic send modes.
 It shows the assigned `client_id`, lets you choose the per-request
 `iteration_count`, and keeps auto-send on a fixed one-second cadence so the
-iteration setting only controls cluster-side compute repeats.
+iteration setting only controls cluster-side compute repeats. The current
+desktop flow now mirrors the Python Windows terminal client for `gemv`,
+`conv2d`, and `free_content`, including `conv2d` full-result vs `stats_only`
+mode selection, local download naming, automatic output saving under
+`Client/download/`, and response timing / liveness details in the transcript.
 It also tries to build the native backend DLL automatically if it is missing.
 The shared project icon from `assets/branding/` is wired into the executable,
 window icon, and WinUI3 sidebar branding.
@@ -272,3 +280,14 @@ Run the Python protocol tests from the `Client/` directory:
 ```bash
 .venv/bin/python -m unittest backend.python.tests.test_protocol backend.python.tests.test_runtime_protocol backend.python.tests.test_vector_generator backend.python.tests.test_session
 ```
+
+On Windows, you can also run the offline WinUI3-native smoke tests from the
+`Client/` directory:
+
+```powershell
+.venv\Scripts\python.exe -m unittest discover -s backend\windows_native\tests -p "test_*.py"
+```
+
+Those smoke tests build and invoke `tests/windows_native_harness/`, which
+reuses the same `NativeClientBackend.cs` service layer that the WinUI3 app uses
+for `free_content`, `conv2d` stats mode, and `conv2d` full artifact download.

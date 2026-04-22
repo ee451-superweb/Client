@@ -66,6 +66,27 @@ struct ClientRequestOkData {
     std::string size;
     std::string object_id;
     std::uint64_t accepted_timestamp_ms = 0;
+    std::string upload_id;
+    std::string download_id;
+    std::string data_endpoint_host;
+    std::uint32_t data_endpoint_port = 0;
+};
+
+struct WorkerTimingData {
+    std::string node_id;
+    std::string task_id;
+    std::string slice;
+    std::uint64_t wall_ms = 0;
+    std::uint64_t artifact_fetch_ms = 0;
+    std::uint64_t computation_ms = 0;
+    std::uint64_t peripheral_ms = 0;
+};
+
+struct ResponseTimingData {
+    std::uint64_t dispatch_ms = 0;
+    std::uint64_t task_window_ms = 0;
+    std::uint64_t aggregate_ms = 0;
+    std::vector<WorkerTimingData> workers;
 };
 
 struct ClientResponseData {
@@ -83,10 +104,15 @@ struct ClientResponseData {
     std::string error_message;
     std::string output_text;
     std::vector<float> output_values;
+    std::uint64_t conv2d_stats_element_count = 0;
+    double conv2d_stats_sum = 0.0;
+    double conv2d_stats_sum_squares = 0.0;
+    std::vector<float> conv2d_stats_samples;
     std::uint32_t worker_count = 0;
     std::uint32_t client_count = 0;
     std::uint32_t iteration_count = 1;
     SwcArtifactDescriptor result_artifact{};
+    ResponseTimingData timing;
 };
 
 struct ClientSession {
@@ -203,6 +229,7 @@ bool send_conv2d_request(
     std::uint64_t timestamp_ms,
     std::uint32_t iteration_count,
     const SwcConv2dShape& shape,
+    const SwcConv2dRequestOptions* conv2d_options,
     char* error_message,
     std::uint32_t error_message_capacity);
 

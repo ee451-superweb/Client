@@ -23,14 +23,18 @@ What it does:
 - can discover and connect to the main node
 - shows the assigned `client_id` returned by the main node
 - can send the fixed 32K vector request manually
+- can send `conv2d` with either full-result download or `stats_only` response mode
 - can send free-form typed text manually
 - lets you set `iteration_count` for every request
+- auto-saves returned inline vectors and downloaded artifacts under `Client/download/`
+- surfaces request accept latency, client-side elapsed time, transmission overhead, and worker timing details in the chat transcript
 - can automate repeated sends on a fixed one-second cadence
 - sits on top of the native Windows backend under `backend/windows_native/`
 
 Notes:
 
 - the current cluster runtime fully supports `gemv`
+- the current WinUI3 frontend mirrors the Python terminal flow for `gemv`, `conv2d`, and `free_content`, including the temporary client-info liveness polling kept by the native backend while requests are still active
 - typed text requests are still useful for protocol experiments, but the main
   node may respond with `unsupported method`
 - the app tries to add temporary Windows Firewall rules for mDNS discovery when

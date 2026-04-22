@@ -24,6 +24,9 @@ public sealed class ConversationPreview : INotifyPropertyChanged
     private string _size = string.Empty;
     private string _objectId = string.Empty;
     private string _streamId = string.Empty;
+    private bool _conv2dStatsOnly;
+    private string _conv2dDownloadName = string.Empty;
+    private string _conv2dStatsMaxSamples = "16";
     private ContactMethodKind _methodKind = ContactMethodKind.FreeContent;
 
     public ObservableCollection<ChatMessage> Transcript { get; } = [];
@@ -110,6 +113,24 @@ public sealed class ConversationPreview : INotifyPropertyChanged
     {
         get => _streamId;
         set => SetField(ref _streamId, value);
+    }
+
+    public bool Conv2dStatsOnly
+    {
+        get => _conv2dStatsOnly;
+        set => SetField(ref _conv2dStatsOnly, value);
+    }
+
+    public string Conv2dDownloadName
+    {
+        get => _conv2dDownloadName;
+        set => SetField(ref _conv2dDownloadName, value);
+    }
+
+    public string Conv2dStatsMaxSamples
+    {
+        get => _conv2dStatsMaxSamples;
+        set => SetField(ref _conv2dStatsMaxSamples, value);
     }
 
     public ContactMethodKind MethodKind

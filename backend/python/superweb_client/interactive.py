@@ -316,12 +316,16 @@ def _connect_and_join(args: argparse.Namespace) -> SuperWebClientSession:
 
 def _send_gemv_request(session: SuperWebClientSession, args: argparse.Namespace) -> None:
     size = _prompt_size("size [small/mid/large, default large]: ")
+    iteration_count = _prompt_positive_int(
+        f"iteration count [default {args.iteration_count}]: ",
+        default=args.iteration_count,
+    )
     vector_values = generate_default_request_vector_values(seed=args.vector_seed, size=size)
     vector_length = vector_length_for_size(size)
     print(
         f"sending {METHOD_GEMV} "
         f"size={size} vector_length={vector_length} seed=0x{args.vector_seed:016X} "
-        f"iteration_count={args.iteration_count}",
+        f"iteration_count={iteration_count}",
         flush=True,
     )
     result = session.request_gemv(
@@ -329,7 +333,7 @@ def _send_gemv_request(session: SuperWebClientSession, args: argparse.Namespace)
         request_id=_request_id_from_clock("fixed"),
         vector_values=vector_values,
         size=size,
-        iteration_count=args.iteration_count,
+        iteration_count=iteration_count,
         object_id=args.object_id,
         stream_id=args.stream_id,
         on_task_accepted=lambda task_id: print(

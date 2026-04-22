@@ -25,8 +25,10 @@ Current responsibilities:
 - open and manage one TCP client session
 - send `CLIENT_JOIN`
 - send `CLIENT_REQUEST` for `gemv`
-- send typed `CLIENT_REQUEST` payloads such as `free_content`
-- decode `CLIENT_RESPONSE`
+- send typed `CLIENT_REQUEST` payloads such as `free_content` and `conv2d`
+- mirror the latest `CLIENT_REQUEST_OK` fields, including upload/download slot metadata
+- decode `CLIENT_RESPONSE`, including conv2d stats summaries and per-worker timing
+- keep the temporary client-info liveness polling loop active while requests are in flight
 - expose a stable C ABI for higher-level Windows UI integrations
 
 The Windows backend does not generate the 2 GiB benchmark matrix. That matrix is
@@ -61,3 +63,16 @@ The produced library sits behind the WinUI3 desktop frontend under
 `frontend/windows_winui3/`, and it can also be reused later by a WinUI3 shell,
 C++/WinRT layer, or any other higher-level Windows UI wrapper without having to
 reimplement the mDNS or protobuf wire logic.
+
+## Offline Smoke Tests
+
+Windows-only offline smoke tests live under `backend/windows_native/tests/`.
+They build the small harness under `tests/windows_native_harness/`, stand up a
+Python mock control/data plane, and exercise the same `NativeClientBackend.cs`
+service layer used by the WinUI3 app.
+
+Run them from the `Client/` root:
+
+```powershell
+.venv\Scripts\python.exe -m unittest discover -s backend\windows_native\tests -p "test_*.py"
+```
