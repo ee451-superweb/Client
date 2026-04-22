@@ -14,7 +14,7 @@ from core.constants import DEFAULT_DATA_PLANE_PORT, DEFAULT_DISCOVERY_PORT
 from core.logging_setup import get_logger
 
 
-logger = get_logger("terminal.firewall")
+logger = get_logger("firewall")
 
 
 @dataclass(frozen=True)

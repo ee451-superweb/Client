@@ -1,4 +1,4 @@
-"""Terminal client for sending one fixed-matrix-vector request."""
+"""One-shot CLI entry point for sending a single fixed-matrix-vector request."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-PYTHON_ROOT = Path(__file__).resolve().parents[1]
+PYTHON_ROOT = Path(__file__).resolve().parent
 if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 
@@ -33,7 +33,7 @@ from dataset.gemv import (  # noqa: E402
 )
 
 
-logger = get_logger("terminal.oneshot")
+logger = get_logger("oneshot")
 
 
 def build_parser() -> argparse.ArgumentParser:

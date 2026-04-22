@@ -17,15 +17,16 @@ The package layout is split by domain at the top level (no umbrella
   byte-identical to the cluster's `compute_node/input_matrix/`
 - `session/`: client lifecycle (`session.py`) and the high-level interactive
   driver loop (`driver.py`) shared by every terminal launcher
-- `terminal/`: launcher helpers — Windows-only mDNS firewall guard
-  (`firewall.py`) imported by `bootstrap.py`, plus the one-shot CLI
-  (`oneshot.py`) for non-interactive runs
-- `bootstrap.py`: cross-platform entry point — sets up sys.path, dispatches
-  on platform, installs the temporary mDNS firewall rules on Windows
-  (no-op elsewhere), then runs the interactive driver from
-  `session/driver.py`. Invoke directly as
-  `python/.venv/bin/python bootstrap.py` (Linux/macOS) or via
-  `run.cmd` (Windows)
+- `bootstrap.py`: cross-platform interactive entry point — sets up sys.path,
+  dispatches on platform, installs the temporary mDNS firewall rules on
+  Windows (no-op elsewhere) via `firewall.py`, then runs the interactive
+  driver from `session/driver.py`. Invoke directly as
+  `python/.venv/bin/python bootstrap.py` (Linux/macOS) or via `run.cmd`
+  (Windows)
+- `oneshot.py`: separate one-shot CLI entry point for sending a single
+  request and exiting
+- `firewall.py`: Windows-only mDNS/data-plane firewall guard, imported by
+  `bootstrap.py`
 - `run.cmd`: Windows double-click wrapper — finds host Python, runs
   `setup.py` to prepare `python/.venv`, self-elevates for the firewall
   rules, then hands off to `bootstrap.py`

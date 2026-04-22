@@ -59,7 +59,7 @@ def _firewall_guard():
 
     if sys.platform != "win32":
         return nullcontext()
-    from terminal.firewall import WindowsFirewallGuard
+    from firewall import WindowsFirewallGuard
 
     return WindowsFirewallGuard()
 

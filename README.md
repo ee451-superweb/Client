@@ -22,7 +22,9 @@ Client/
 ├── assets/
 │   └── branding/
 ├── python/                    # split by domain at the top level
-│   ├── bootstrap.py           # cross-platform entry point
+│   ├── bootstrap.py           # cross-platform interactive entry point
+│   ├── oneshot.py             # one-shot CLI entry point
+│   ├── firewall.py            # Windows mDNS/data-plane firewall guard (used by bootstrap.py)
 │   ├── run.cmd                # Windows double-click wrapper around bootstrap.py
 │   ├── setup.py               # prepares python/.venv + requirements.txt
 │   ├── requirements.txt
@@ -32,9 +34,6 @@ Client/
 │   ├── discovery/             # mDNS main-node lookup
 │   ├── dataset/               # deterministic gemv/conv2d generators
 │   ├── session/               # client lifecycle + interactive driver loop
-│   ├── terminal/              # launcher helpers
-│   │   ├── oneshot.py         # one-shot CLI request
-│   │   └── firewall.py        # Windows-only mDNS firewall guard (used by bootstrap.py)
 │   ├── tests/
 │   ├── download/              # Python-end runtime artifacts (gitignored)
 │   └── logs/                  # Python-end runtime logs (gitignored)
@@ -213,13 +212,13 @@ Python end.
 ## One-shot Python Tool
 
 ```bash
-python/.venv/bin/python python/terminal/oneshot.py
+python/.venv/bin/python python/oneshot.py
 ```
 
 Optional direct-connect override:
 
 ```bash
-python/.venv/bin/python python/terminal/oneshot.py 192.168.1.148 --port 52020
+python/.venv/bin/python python/oneshot.py 192.168.1.148 --port 52020
 ```
 
 Useful options:
