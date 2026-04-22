@@ -10,4 +10,4 @@ The WinUI3 frontend consumes these assets for:
 - the executable icon
 - the window icon
 - the sidebar brand image
-- portable publish output under `frontend/windows_winui3/dist/app/Assets/Branding/`
+- portable publish output under `windows_native/winui3/dist/app/Assets/Branding/`
