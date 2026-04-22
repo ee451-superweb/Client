@@ -17,12 +17,21 @@ The package layout is split by domain at the top level (no umbrella
   byte-identical to the cluster's `compute_node/input_matrix/`
 - `session/`: client lifecycle (`session.py`) and the high-level interactive
   driver loop (`driver.py`) shared by every terminal launcher
-- `terminal/`: launchers — cross-platform `interactive.py`, one-shot
-  `oneshot.py`, Windows-only mDNS firewall guard `firewall.py`, and the
-  Windows convenience entrypoint `start_windows.cmd`
-- `tests/`: protocol, session, transport, and vector tests
-- `bootstrap.py`: sys.path helper for entrypoints and tests
+- `terminal/`: launcher helpers — Windows-only mDNS firewall guard
+  (`firewall.py`) imported by `bootstrap.py`, plus the one-shot CLI
+  (`oneshot.py`) for non-interactive runs
+- `bootstrap.py`: cross-platform entry point — sets up sys.path, dispatches
+  on platform, installs the temporary mDNS firewall rules on Windows
+  (no-op elsewhere), then runs the interactive driver from
+  `session/driver.py`. Invoke directly as
+  `python/.venv/bin/python bootstrap.py` (Linux/macOS) or via
+  `run.cmd` (Windows)
+- `run.cmd`: Windows double-click wrapper — finds host Python, runs
+  `setup.py` to prepare `python/.venv`, self-elevates for the firewall
+  rules, then hands off to `bootstrap.py`
 - `setup.py`: prepares `python/.venv` and installs `requirements.txt`
+  (idempotent — hash-stamped against `requirements.txt`)
+- `tests/`: protocol, session, transport, and vector tests
 - `download/`, `logs/`: runtime artifact and log dirs, auto-created on first
   use; gitignored except for the `.gitkeep` sentinels
 

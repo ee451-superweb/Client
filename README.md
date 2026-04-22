@@ -22,8 +22,9 @@ Client/
 ├── assets/
 │   └── branding/
 ├── python/                    # split by domain at the top level
-│   ├── bootstrap.py
-│   ├── setup.py
+│   ├── bootstrap.py           # cross-platform entry point
+│   ├── run.cmd                # Windows double-click wrapper around bootstrap.py
+│   ├── setup.py               # prepares python/.venv + requirements.txt
 │   ├── requirements.txt
 │   ├── core/                  # constants, logging, tracing, types, codec
 │   ├── wire/                  # protocol framing + protobuf, control/data plane
@@ -31,11 +32,9 @@ Client/
 │   ├── discovery/             # mDNS main-node lookup
 │   ├── dataset/               # deterministic gemv/conv2d generators
 │   ├── session/               # client lifecycle + interactive driver loop
-│   ├── terminal/              # launchers
-│   │   ├── interactive.py     # cross-platform interactive launcher
+│   ├── terminal/              # launcher helpers
 │   │   ├── oneshot.py         # one-shot CLI request
-│   │   ├── firewall.py        # Windows-only mDNS firewall guard
-│   │   └── start_windows.cmd  # Windows convenience launcher
+│   │   └── firewall.py        # Windows-only mDNS firewall guard (used by bootstrap.py)
 │   ├── tests/
 │   ├── download/              # Python-end runtime artifacts (gitignored)
 │   └── logs/                  # Python-end runtime logs (gitignored)
@@ -150,16 +149,19 @@ That creates `python/.venv` and installs the Python packages listed in
 
 ### Windows users
 
-Interactive terminal launcher:
+Double-click entrypoint (preferred):
 
 ```bat
-python\terminal\start_windows.cmd
+python\run.cmd
 ```
 
 What it does:
 
-- requests administrator elevation (used to add and remove the temporary UDP 5353 firewall rules)
-- prepares `python\.venv` from `python\requirements.txt` if it does not exist yet
+- finds host Python (`py -3` or `python` on PATH)
+- runs `setup.py` to ensure `python\.venv` and the dependencies in
+  `python\requirements.txt` are current (idempotent — only the first run pays
+  the install cost)
+- self-elevates so it can add and remove the temporary UDP 5353 firewall rules
 - runs the cross-platform interactive client wrapped in the Windows firewall guard
 - saves returned vectors or matrices into `Client/python/download/`
 
@@ -188,13 +190,13 @@ windows_native/winui3/dist/
 
 ### Linux / macOS users
 
-Interactive terminal launcher (cross-platform):
+Cross-platform entry point:
 
 ```bash
-python/.venv/bin/python python/terminal/interactive.py
+python/.venv/bin/python python/bootstrap.py
 ```
 
-The launcher detects the current platform and skips the Windows firewall step
+`bootstrap.py` detects the current platform and skips the Windows firewall step
 on Linux and macOS.
 
 ### iOS Simulator users (macOS hosts only)
