@@ -47,7 +47,7 @@
 | Discovery | 优先 `NWBrowser/Bonjour`，不通则回退到自定义 UDP mDNS | 当前仓库 discovery 是标准 DNS 记录拼包，但是否能被 Bonjour 直接消费需要 PoC 验证 |
 | 协议序列化 | `SwiftProtobuf` | 直接复用 `proto/superweb_cluster_runtime.proto` |
 | 下载 | `Network.framework` 或自定义 socket 传输 | 当前 `large_data_transfer.py` 使用的是自定义 framed TCP data-plane，不是 HTTP 下载 |
-| 本地存储 | App Documents / Caches | 替代桌面端 `Client/download/` |
+| 本地存储 | App Documents / Caches | 替代 Python 端的 `Client/python/download/`，桌面端则落到 exe 同级 `download/` |
 
 ## 聊天页消息模型建议
 

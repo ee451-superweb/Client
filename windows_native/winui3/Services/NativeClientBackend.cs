@@ -667,7 +667,7 @@ public sealed class NativeClientBackend : IDisposable
 
     private static string ResolveDownloadDirectory()
     {
-        return "download";
+        return Path.Combine(AppContext.BaseDirectory, "download");
     }
 
     private static string ResolveOutputSuffix(string method, string contentType)

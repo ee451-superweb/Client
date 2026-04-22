@@ -20,6 +20,8 @@ Runtime responsibilities also include:
 - background `CLIENT_INFO_REQUEST` polling only while a request is still active,
   so the client can notice when the main node disappears without polling
   forever after an idle `CLIENT_JOIN`
-- artifact-backed large-result download handling under `Client/download/`
+- artifact-backed large-result download handling under `Client/python/download/`
   where `cluster_artifact_id` is only the transfer/storage handle and
   `downloaded_to` is the actual local saved path
+- per-session rotating log files under `Client/python/logs/`, auto-created
+  on first run

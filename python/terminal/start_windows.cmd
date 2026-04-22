@@ -25,7 +25,7 @@ if not exist ".venv\Scripts\python.exe" (
 )
 
 set "VERBOSE_ARG="
-set /p VERBOSE_CHOICE="Enable verbose logging for this session? (writes Client\logs\windows-terminal-*.txt) [y/N]: "
+set /p VERBOSE_CHOICE="Enable verbose logging for this session? (writes Client\python\logs\windows-terminal-*.txt) [y/N]: "
 if /I "%VERBOSE_CHOICE%"=="y" set "VERBOSE_ARG=--verbose"
 if /I "%VERBOSE_CHOICE%"=="yes" set "VERBOSE_ARG=--verbose"
 

@@ -26,7 +26,9 @@ What it does:
 - can send `conv2d` with either full-result download or `stats_only` response mode
 - can send free-form typed text manually
 - lets you set `iteration_count` for every request
-- auto-saves returned inline vectors and downloaded artifacts under `Client/download/`
+- auto-saves returned inline vectors and downloaded artifacts into a `download/`
+  folder next to `SuperWebClient.WinUI3.exe`; the folder is created on first use,
+  so the portable distribution stays self-contained after unzip
 - surfaces request accept latency, client-side elapsed time, transmission overhead, and worker timing details in the chat transcript
 - can automate repeated sends on a fixed one-second cadence
 - sits on top of the native Windows backend under `windows_native/backend/`

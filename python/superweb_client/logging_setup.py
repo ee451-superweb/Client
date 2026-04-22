@@ -1,10 +1,10 @@
 """Role-aware logging configuration for the superweb client.
 
 The client runs as short interactive sessions launched from one of several
-frontends. Each session writes one rotating log file under ``Client/logs/``
-named after the role and the session timestamp, so a user can always line up
-the console they saw with the file they need to share for debugging. The
-formatter is kept in lock-step with the cluster side
+frontends. Each session writes one rotating log file under
+``Client/python/logs/`` named after the role and the session timestamp, so a
+user can always line up the console they saw with the file they need to share
+for debugging. The formatter is kept in lock-step with the cluster side
 (``app/logging_setup.py``) so that operators reading both directories do not
 have to retrain their eyes.
 """
@@ -17,11 +17,11 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from .constants import (
-    CLIENT_ROOT,
     DEFAULT_LOG_FILE_BACKUP_COUNT,
     DEFAULT_LOG_FILE_MAX_BYTES,
     LOG_DIRECTORY_NAME,
     LOGGER_NAME,
+    PYTHON_ROOT,
 )
 
 _SESSION_TIMESTAMP = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -31,7 +31,7 @@ _CURRENT_LOG_PATH: Path | None = None
 
 
 def _log_directory() -> Path:
-    return CLIENT_ROOT / LOG_DIRECTORY_NAME
+    return PYTHON_ROOT / LOG_DIRECTORY_NAME
 
 
 def _log_path_for_role(role: str) -> Path:

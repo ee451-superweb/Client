@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-CLIENT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_DOWNLOAD_DIR = CLIENT_ROOT / "download"
+PYTHON_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_DOWNLOAD_DIR = PYTHON_ROOT / "download"
 
 APP_NAME = "superweb client"
 APP_SLUG = "superweb-client"

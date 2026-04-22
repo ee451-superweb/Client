@@ -27,24 +27,24 @@ Client/
 │   ├── requirements.txt
 │   ├── superweb_client/
 │   ├── tests/
-│   └── terminal/
-│       ├── interactive.py     # cross-platform interactive launcher
-│       ├── oneshot.py         # one-shot CLI request
-│       ├── firewall.py        # Windows-only mDNS firewall guard
-│       └── start_windows.cmd  # Windows convenience launcher
+│   ├── terminal/
+│   │   ├── interactive.py     # cross-platform interactive launcher
+│   │   ├── oneshot.py         # one-shot CLI request
+│   │   ├── firewall.py        # Windows-only mDNS firewall guard
+│   │   └── start_windows.cmd  # Windows convenience launcher
+│   ├── download/              # Python-end runtime artifacts (gitignored)
+│   └── logs/                  # Python-end runtime logs (gitignored)
 ├── windows_native/
 │   ├── global.json            # .NET SDK pin
 │   ├── backend/               # native C++ backend (CMake)
 │   ├── winui3/                # WinUI3 desktop frontend
 │   └── tests/
 │       └── harness/           # C# offline smoke harness
-├── ios/
-│   ├── SuperWebClientIOS.swiftpm/
-│   ├── start_superweb_client_ios.sh
-│   ├── README.md
-│   └── IOS_DEVELOPMENT_PLAN.md
-├── download/                  # runtime artifacts (gitignored)
-└── logs/                      # runtime logs (gitignored)
+└── ios/
+    ├── SuperWebClientIOS.swiftpm/
+    ├── start_superweb_client_ios.sh
+    ├── README.md
+    └── IOS_DEVELOPMENT_PLAN.md
 ```
 
 ## Dependencies
@@ -112,11 +112,17 @@ its own runtime id such as `client-1`.
 The interactive launchers also support sending free UTF-8 content with method
 `free_content` or another method name you enter manually.
 
-Returned vectors and matrices are saved automatically under:
+Each end owns its own runtime output tree. Downloads and logs are never shared
+across ends:
 
-```text
-Client/download/
-```
+- Python end: `Client/python/download/` and `Client/python/logs/`
+- WinUI3 end: `download/` and `logs/` auto-created next to the running
+  `SuperWebClient.WinUI3.exe` (inside the portable distribution's `app/`
+  folder, or the project's `bin/…/` folder during development)
+- iOS end: the app's sandboxed Documents directory
+
+All of these are created on first use, so every distribution is self-contained
+after unzip or install.
 
 The Python client session keeps a background liveness loop only while it still
 has an active request in flight. During that window it sends
@@ -150,7 +156,7 @@ What it does:
 - requests administrator elevation (used to add and remove the temporary UDP 5353 firewall rules)
 - prepares `python\.venv` from `python\requirements.txt` if it does not exist yet
 - runs the cross-platform interactive client wrapped in the Windows firewall guard
-- saves returned vectors or matrices into `Client/download/`
+- saves returned vectors or matrices into `Client/python/download/`
 
 If you want a desktop UI instead of a terminal, launch:
 
@@ -213,7 +219,7 @@ Useful options:
 
 - `--timeout 30`: set the TCP connect/socket polling timeout used by the Python client
 - `--vector-seed 0x1234`: change the deterministic 32K request vector
-- `--save-output out.bin`: copy the auto-saved result from `Client/download/` to another path
+- `--save-output out.bin`: copy the auto-saved result from `Client/python/download/` to another path
 - `--object-id` and `--stream-id`: populate structured request metadata
 
 ## Windows Native Backend
