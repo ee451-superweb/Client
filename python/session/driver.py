@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import logging
+from pathlib import Path
 
 from core.constants import (
     CONV2D_CLIENT_RESPONSE_FULL,
@@ -16,6 +17,7 @@ from core.constants import (
     DEFAULT_DISCOVERY_PORT,
     DEFAULT_DISCOVERY_RETRY_DELAY,
     DEFAULT_DISCOVERY_TIMEOUT,
+    DEFAULT_DOWNLOAD_DIR,
     DEFAULT_MULTICAST_GROUP,
     DEFAULT_MULTICAST_TTL,
     DEFAULT_TCP_CONNECT_TIMEOUT,
@@ -394,6 +396,123 @@ def _send_free_content(session: SuperWebClientSession, args: argparse.Namespace)
     _print_response(result, args.preview_count)
 
 
+def _iter_download_artifacts() -> list[tuple[Path, int]]:
+    """Return ``(path, size_bytes)`` for matrix/vector outputs in the download dir.
+
+    Only top-level ``.bin`` files are returned. Packaged vendor trees, benchmark
+    JSON/Markdown under ``download/artifacts``, and any other subdirectory
+    content are intentionally excluded — those aren't GEMV/GEMM/conv2d task
+    outputs and should not be offered up for deletion through the clear menu.
+    """
+
+    if not DEFAULT_DOWNLOAD_DIR.is_dir():
+        return []
+    entries = [
+        path
+        for path in DEFAULT_DOWNLOAD_DIR.iterdir()
+        if path.is_file() and path.suffix == ".bin"
+    ]
+    entries.sort(key=lambda path: path.name.lower())
+    return [(path, path.stat().st_size) for path in entries]
+
+
+def _format_bytes(size: int) -> str:
+    """Render a byte count as a short human-readable string (1 KiB / 3.5 MiB / ...)."""
+
+    value = float(size)
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if value < 1024.0 or unit == "TiB":
+            if unit == "B":
+                return f"{int(value)} {unit}"
+            return f"{value:.1f} {unit}"
+        value /= 1024.0
+    return f"{value:.1f} TiB"  # pragma: no cover — exhausted by the TiB branch above
+
+
+def _parse_index_selection(raw: str, total: int) -> list[int]:
+    """Parse ``"1,3 5-7"`` / ``"all"`` / ``""`` into a sorted list of 1-based indices.
+
+    Returns an empty list for empty input or when no index matches. Raises
+    ``ValueError`` when a token cannot be parsed so callers can print a
+    diagnostic instead of silently deleting the wrong files.
+    """
+
+    text = raw.strip().lower()
+    if not text:
+        return []
+    if text == "all":
+        return list(range(1, total + 1))
+    selected: set[int] = set()
+    for token in text.replace(",", " ").split():
+        if not token:
+            continue
+        if "-" in token:
+            lo_text, _, hi_text = token.partition("-")
+            lo = int(lo_text)
+            hi = int(hi_text)
+            if lo > hi:
+                lo, hi = hi, lo
+            for index in range(lo, hi + 1):
+                if 1 <= index <= total:
+                    selected.add(index)
+        else:
+            index = int(token)
+            if 1 <= index <= total:
+                selected.add(index)
+    return sorted(selected)
+
+
+def _list_download_artifacts() -> None:
+    """Print the current matrix/vector downloads so the operator can eyeball the directory."""
+
+    entries = _iter_download_artifacts()
+    if not entries:
+        print(f"no matrix/vector files in {DEFAULT_DOWNLOAD_DIR}", flush=True)
+        return
+    print(
+        f"{len(entries)} matrix/vector file(s) under {DEFAULT_DOWNLOAD_DIR}:",
+        flush=True,
+    )
+    for index, (path, size) in enumerate(entries, start=1):
+        print(f"  [{index}] {path.name}  ({_format_bytes(size)})", flush=True)
+
+
+def _clear_download_artifacts() -> None:
+    """Prompt for an index selection and delete the chosen matrix/vector files."""
+
+    entries = _iter_download_artifacts()
+    if not entries:
+        print(f"no matrix/vector files to clear in {DEFAULT_DOWNLOAD_DIR}", flush=True)
+        return
+    print(
+        f"{len(entries)} matrix/vector file(s) under {DEFAULT_DOWNLOAD_DIR}:",
+        flush=True,
+    )
+    for index, (path, size) in enumerate(entries, start=1):
+        print(f"  [{index}] {path.name}  ({_format_bytes(size)})", flush=True)
+    raw = _logged_input(
+        "select numbers to delete (e.g. '1,3 5-7'), 'all', or empty to cancel: "
+    )
+    try:
+        selected = _parse_index_selection(raw, len(entries))
+    except ValueError:
+        print("unable to parse selection, nothing deleted", flush=True)
+        return
+    if not selected:
+        print("nothing selected, no files deleted", flush=True)
+        return
+    deleted = 0
+    for index in selected:
+        path, _size = entries[index - 1]
+        try:
+            path.unlink()
+            deleted += 1
+        except OSError as exc:
+            print(f"failed to delete {path.name}: {exc}", flush=True)
+    logger.info("cleared %d matrix/vector file(s) from download dir", deleted)
+    print(f"deleted {deleted} file(s)", flush=True)
+
+
 def run_interactive_client(
     argv: list[str] | None,
     *,
@@ -425,7 +544,9 @@ def run_interactive_client(
             print(f"2. Send {METHOD_CONV2D}", flush=True)
             print(f"3. Generate and send {METHOD_GEMM}", flush=True)
             print("4. Send free content", flush=True)
-            print("5. Exit", flush=True)
+            print("5. List downloaded matrix/vector files", flush=True)
+            print("6. Clear downloaded matrix/vector files", flush=True)
+            print("7. Exit", flush=True)
             choice = _logged_input("> ").strip()
 
             if choice == "1":
@@ -437,11 +558,15 @@ def run_interactive_client(
             elif choice == "4":
                 _send_free_content(session, args)
             elif choice == "5":
+                _list_download_artifacts()
+            elif choice == "6":
+                _clear_download_artifacts()
+            elif choice == "7":
                 print("bye", flush=True)
                 logger.info("interactive client exited via menu")
                 return 0
             else:
-                print("please choose 1, 2, 3, 4, or 5", flush=True)
+                print("please choose 1, 2, 3, 4, 5, 6, or 7", flush=True)
     except KeyboardInterrupt:
         print("\ninterrupted", flush=True)
         logger.warning("interactive client interrupted by user")

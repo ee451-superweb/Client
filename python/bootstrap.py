@@ -24,8 +24,47 @@ PYTHON_ROOT = Path(__file__).resolve().parent
 if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 
+from core.constants import LOG_DIRECTORY_NAME  # noqa: E402
 from core.logging_setup import configure_logging  # noqa: E402
 from session.driver import run_interactive_client  # noqa: E402
+
+
+def _maybe_purge_previous_logs() -> None:
+    """Prompt the operator once per launch about clearing old session logs.
+
+    Runs before ``configure_logging`` installs this session's file handler so
+    the prompt can safely delete everything under ``logs/`` without racing the
+    active log file. Silent no-op when the directory is empty or missing —
+    first-run launches and clean repos should not see a spurious prompt.
+
+    Default answer is ``N`` so an accidental Enter preserves the existing
+    logs, matching how ``pacman``-style prompts default to the safer option.
+    """
+
+    log_dir = PYTHON_ROOT / LOG_DIRECTORY_NAME
+    if not log_dir.is_dir():
+        return
+    existing = sorted(
+        path for path in log_dir.iterdir() if path.is_file() and path.suffix == ".txt"
+    )
+    if not existing:
+        return
+    print(
+        f"found {len(existing)} previous client log file(s) under {log_dir}",
+        flush=True,
+    )
+    raw = input("clear previous logs? [y/N]: ").strip().lower()
+    if raw not in ("y", "yes"):
+        print("kept previous logs", flush=True)
+        return
+    deleted = 0
+    for path in existing:
+        try:
+            path.unlink()
+            deleted += 1
+        except OSError as exc:
+            print(f"failed to delete {path.name}: {exc}", flush=True)
+    print(f"deleted {deleted} previous log file(s)", flush=True)
 
 
 def _platform_role() -> str:
@@ -70,6 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     effective_argv = list(argv) if argv is not None else sys.argv[1:]
     role = _platform_role()
     verbose = "--verbose" in effective_argv
+    _maybe_purge_previous_logs()
     if verbose:
         configure_logging(verbose=True, role=role)
 
