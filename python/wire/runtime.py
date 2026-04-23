@@ -11,6 +11,7 @@ from dataclasses import InitVar, dataclass
 from core.types import ComputeHardwarePerformance, ComputePerformanceSummary, HardwareProfile, MethodPerformanceSummary
 from core.constants import (
     MAIN_NODE_NAME,
+    METHOD_GEMM,
     METHOD_GEMV,
     METHOD_CONV2D,
     RUNTIME_MSG_CLIENT_JOIN,
@@ -174,6 +175,44 @@ class Conv2dRequestPayload:
 
 
 @dataclass(slots=True)
+class GemmRequestPayload:
+    """Method-specific request payload for cuBLAS GEMM.
+
+    Carries no matrix bytes: both A and B are pre-generated on every compute
+    node from fixed seeds keyed by request size.
+    """
+
+
+@dataclass(slots=True)
+class GemmTaskPayload:
+    """Method-specific task payload for cuBLAS GEMM."""
+
+    m_start: int = 0
+    m_end: int = 0
+    m: int = 0
+    n: int = 0
+    k: int = 0
+
+
+@dataclass(slots=True)
+class GemmResponsePayload:
+    """Method-specific client response payload for cuBLAS GEMM."""
+
+    output_length: int = 0
+    output_vector: bytes = b""
+
+
+@dataclass(slots=True)
+class GemmResultPayload:
+    """Method-specific task result payload for cuBLAS GEMM."""
+
+    m_start: int = 0
+    m_end: int = 0
+    output_length: int = 0
+    output_vector: bytes = b""
+
+
+@dataclass(slots=True)
 class GemvTaskPayload:
     """Method-specific task payload for fixed-matrix vector multiplication."""
 
@@ -255,7 +294,7 @@ class ClientRequest:
     stream_id: str
     timestamp_ms: int
     iteration_count: int
-    request_payload: GemvRequestPayload | Conv2dRequestPayload | None = None
+    request_payload: GemvRequestPayload | Conv2dRequestPayload | GemmRequestPayload | None = None
     vector_length: InitVar[int] = 0
     vector_data: InitVar[bytes] = b""
     tensor_h: InitVar[int] = 0
@@ -288,7 +327,9 @@ class ClientRequest:
         padding = _initvar_or_default(padding, 0)
         stride = _initvar_or_default(stride, 1)
         if self.request_payload is None:
-            if self.method == METHOD_CONV2D or any(
+            if self.method == METHOD_GEMM:
+                self.request_payload = GemmRequestPayload()
+            elif self.method == METHOD_CONV2D or any(
                 value
                 for value in (tensor_h, tensor_w, channels_in, channels_out, kernel_size, padding)
             ):
@@ -316,10 +357,21 @@ class ClientRequest:
             Conv2dRequestPayload,
         ):
             raise ValueError("conv2d requests require a matching payload")
+        elif self.method == METHOD_GEMM and not isinstance(
+            self.request_payload,
+            GemmRequestPayload,
+        ):
+            raise ValueError("gemm requests require a matching payload")
 
     @property
     def gemv_payload(self) -> GemvRequestPayload | None:
         if isinstance(self.request_payload, GemvRequestPayload):
+            return self.request_payload
+        return None
+
+    @property
+    def gemm_payload(self) -> GemmRequestPayload | None:
+        if isinstance(self.request_payload, GemmRequestPayload):
             return self.request_payload
         return None
 
@@ -416,7 +468,7 @@ class ClientResponse:
     iteration_count: int
     task_id: str = ""
     elapsed_ms: int = 0
-    response_payload: GemvResponsePayload | Conv2dResponsePayload | None = None
+    response_payload: GemvResponsePayload | Conv2dResponsePayload | GemmResponsePayload | None = None
     result_artifact: ArtifactDescriptor | None = None
     timing: ResponseTiming | None = None
     output_length: InitVar[int] = 0
@@ -428,7 +480,12 @@ class ClientResponse:
         output_vector = _initvar_or_default(output_vector, b"")
         result_artifact_id = _initvar_or_default(result_artifact_id, "")
         if self.response_payload is None:
-            if self.method == METHOD_CONV2D or result_artifact_id:
+            if self.method == METHOD_GEMM:
+                self.response_payload = GemmResponsePayload(
+                    output_length=output_length,
+                    output_vector=output_vector,
+                )
+            elif self.method == METHOD_CONV2D or result_artifact_id:
                 self.response_payload = Conv2dResponsePayload(
                     output_length=output_length,
                     output_vector=output_vector,
@@ -449,10 +506,21 @@ class ClientResponse:
             Conv2dResponsePayload,
         ):
             raise ValueError("conv2d responses require a matching payload")
+        elif self.method == METHOD_GEMM and not isinstance(
+            self.response_payload,
+            GemmResponsePayload,
+        ):
+            raise ValueError("gemm responses require a matching payload")
 
     @property
     def gemv_payload(self) -> GemvResponsePayload | None:
         if isinstance(self.response_payload, GemvResponsePayload):
+            return self.response_payload
+        return None
+
+    @property
+    def gemm_payload(self) -> GemmResponsePayload | None:
+        if isinstance(self.response_payload, GemmResponsePayload):
             return self.response_payload
         return None
 
@@ -468,6 +536,8 @@ class ClientResponse:
             return self.gemv_payload.output_length
         if self.conv2d_payload is not None:
             return self.conv2d_payload.output_length
+        if self.gemm_payload is not None:
+            return self.gemm_payload.output_length
         return 0
 
     @property
@@ -476,6 +546,8 @@ class ClientResponse:
             return self.gemv_payload.output_vector
         if self.conv2d_payload is not None:
             return self.conv2d_payload.output_vector
+        if self.gemm_payload is not None:
+            return self.gemm_payload.output_vector
         return b""
 
     @property
@@ -541,7 +613,7 @@ class TaskAssign:
     stream_id: str
     timestamp_ms: int
     iteration_count: int
-    task_payload: GemvTaskPayload | Conv2dTaskPayload | None = None
+    task_payload: GemvTaskPayload | Conv2dTaskPayload | GemmTaskPayload | None = None
     row_start: InitVar[int] = 0
     row_end: InitVar[int] = 0
     vector_length: InitVar[int] = 0
@@ -556,6 +628,11 @@ class TaskAssign:
     padding: InitVar[int] = 0
     stride: InitVar[int] = 1
     weight_data: InitVar[bytes] = b""
+    m_start: InitVar[int] = 0
+    m_end: InitVar[int] = 0
+    m: InitVar[int] = 0
+    n: InitVar[int] = 0
+    k: InitVar[int] = 0
 
     def __post_init__(
         self,
@@ -573,6 +650,11 @@ class TaskAssign:
         padding: int,
         stride: int,
         weight_data: bytes,
+        m_start: int,
+        m_end: int,
+        m: int,
+        n: int,
+        k: int,
     ) -> None:
         row_start = _initvar_or_default(row_start, 0)
         row_end = _initvar_or_default(row_end, 0)
@@ -588,8 +670,21 @@ class TaskAssign:
         padding = _initvar_or_default(padding, 0)
         stride = _initvar_or_default(stride, 1)
         weight_data = _initvar_or_default(weight_data, b"")
+        m_start = _initvar_or_default(m_start, 0)
+        m_end = _initvar_or_default(m_end, 0)
+        m = _initvar_or_default(m, 0)
+        n = _initvar_or_default(n, 0)
+        k = _initvar_or_default(k, 0)
         if self.task_payload is None:
-            if self.method == METHOD_CONV2D or any(
+            if self.method == METHOD_GEMM or any(value for value in (m_start, m_end, m, n, k)):
+                self.task_payload = GemmTaskPayload(
+                    m_start=m_start,
+                    m_end=m_end,
+                    m=m,
+                    n=n,
+                    k=k,
+                )
+            elif self.method == METHOD_CONV2D or any(
                 value
                 for value in (
                     start_oc,
@@ -632,6 +727,11 @@ class TaskAssign:
             Conv2dTaskPayload,
         ):
             raise ValueError("conv2d tasks require a matching payload")
+        elif self.method == METHOD_GEMM and not isinstance(
+            self.task_payload,
+            GemmTaskPayload,
+        ):
+            raise ValueError("gemm tasks require a matching payload")
 
     @property
     def gemv_payload(self) -> GemvTaskPayload | None:
@@ -642,6 +742,12 @@ class TaskAssign:
     @property
     def conv2d_payload(self) -> Conv2dTaskPayload | None:
         if isinstance(self.task_payload, Conv2dTaskPayload):
+            return self.task_payload
+        return None
+
+    @property
+    def gemm_payload(self) -> GemmTaskPayload | None:
+        if isinstance(self.task_payload, GemmTaskPayload):
             return self.task_payload
         return None
 
@@ -749,7 +855,7 @@ class TaskResult:
     timestamp_ms: int
     status_code: int
     iteration_count: int
-    result_payload: GemvResultPayload | Conv2dResultPayload | None = None
+    result_payload: GemvResultPayload | Conv2dResultPayload | GemmResultPayload | None = None
     result_artifact: ArtifactDescriptor | None = None
     row_start: InitVar[int] = 0
     row_end: InitVar[int] = 0
@@ -760,6 +866,9 @@ class TaskResult:
     output_h: InitVar[int] = 0
     output_w: InitVar[int] = 0
     result_artifact_id: InitVar[str] = ""
+    m_start: InitVar[int] = 0
+    m_end: InitVar[int] = 0
+    method: InitVar[str] = ""
 
     def __post_init__(
         self,
@@ -772,6 +881,9 @@ class TaskResult:
         output_h: int,
         output_w: int,
         result_artifact_id: str,
+        m_start: int,
+        m_end: int,
+        method: str,
     ) -> None:
         row_start = _initvar_or_default(row_start, 0)
         row_end = _initvar_or_default(row_end, 0)
@@ -782,8 +894,18 @@ class TaskResult:
         output_h = _initvar_or_default(output_h, 0)
         output_w = _initvar_or_default(output_w, 0)
         result_artifact_id = _initvar_or_default(result_artifact_id, "")
+        m_start = _initvar_or_default(m_start, 0)
+        m_end = _initvar_or_default(m_end, 0)
+        method = _initvar_or_default(method, "")
         if self.result_payload is None:
-            if any(value for value in (start_oc, end_oc, output_h, output_w)) or result_artifact_id:
+            if method == METHOD_GEMM or (m_end > m_start and method != METHOD_GEMV and method != METHOD_CONV2D):
+                self.result_payload = GemmResultPayload(
+                    m_start=m_start,
+                    m_end=m_end,
+                    output_length=output_length,
+                    output_vector=output_vector,
+                )
+            elif any(value for value in (start_oc, end_oc, output_h, output_w)) or result_artifact_id:
                 self.result_payload = Conv2dResultPayload(
                     start_oc=start_oc,
                     end_oc=end_oc,
@@ -814,6 +936,12 @@ class TaskResult:
         return None
 
     @property
+    def gemm_payload(self) -> GemmResultPayload | None:
+        if isinstance(self.result_payload, GemmResultPayload):
+            return self.result_payload
+        return None
+
+    @property
     def row_start(self) -> int:
         payload = self.gemv_payload
         return payload.row_start if payload is not None else 0
@@ -824,11 +952,23 @@ class TaskResult:
         return payload.row_end if payload is not None else 0
 
     @property
+    def m_start(self) -> int:
+        payload = self.gemm_payload
+        return payload.m_start if payload is not None else 0
+
+    @property
+    def m_end(self) -> int:
+        payload = self.gemm_payload
+        return payload.m_end if payload is not None else 0
+
+    @property
     def output_length(self) -> int:
         if self.gemv_payload is not None:
             return self.gemv_payload.output_length
         if self.conv2d_payload is not None:
             return self.conv2d_payload.output_length
+        if self.gemm_payload is not None:
+            return self.gemm_payload.output_length
         return 0
 
     @property
@@ -837,6 +977,8 @@ class TaskResult:
             return self.gemv_payload.output_vector
         if self.conv2d_payload is not None:
             return self.conv2d_payload.output_vector
+        if self.gemm_payload is not None:
+            return self.gemm_payload.output_vector
         return b""
 
     @property
@@ -1100,7 +1242,7 @@ def build_client_request(
     kernel_size: int = 0,
     padding: int = 0,
     stride: int = 1,
-    request_payload: GemvRequestPayload | Conv2dRequestPayload | None = None,
+    request_payload: GemvRequestPayload | Conv2dRequestPayload | GemmRequestPayload | None = None,
 ) -> RuntimeEnvelope:
     """Create a client request message."""
 
@@ -1157,7 +1299,7 @@ def build_client_response(
     elapsed_ms: int = 0,
     result_artifact_id: str = "",
     result_artifact: ArtifactDescriptor | None = None,
-    response_payload: GemvResponsePayload | Conv2dResponsePayload | None = None,
+    response_payload: GemvResponsePayload | Conv2dResponsePayload | GemmResponsePayload | None = None,
     timing: ResponseTiming | None = None,
 ) -> RuntimeEnvelope:
     """Create a main-node response to a client join or request."""
@@ -1222,7 +1364,12 @@ def build_task_assign(
     padding: int = 0,
     stride: int = 1,
     weight_data: bytes = b"",
-    task_payload: GemvTaskPayload | Conv2dTaskPayload | None = None,
+    m_start: int = 0,
+    m_end: int = 0,
+    m: int = 0,
+    n: int = 0,
+    k: int = 0,
+    task_payload: GemvTaskPayload | Conv2dTaskPayload | GemmTaskPayload | None = None,
 ) -> RuntimeEnvelope:
     """Create one task assignment message for a worker."""
 
@@ -1260,6 +1407,11 @@ def build_task_assign(
             padding=padding,
             stride=stride,
             weight_data=weight_data,
+            m_start=m_start,
+            m_end=m_end,
+            m=m,
+            n=n,
+            k=k,
         ),
     )
 
@@ -1335,7 +1487,10 @@ def build_task_result(
     output_w: int = 0,
     result_artifact_id: str = "",
     result_artifact: ArtifactDescriptor | None = None,
-    result_payload: GemvResultPayload | Conv2dResultPayload | None = None,
+    result_payload: GemvResultPayload | Conv2dResultPayload | GemmResultPayload | None = None,
+    m_start: int = 0,
+    m_end: int = 0,
+    method: str = "",
 ) -> RuntimeEnvelope:
     """Create a task-result message from a worker."""
 
@@ -1366,6 +1521,9 @@ def build_task_result(
             output_h=output_h,
             output_w=output_w,
             result_artifact_id=result_artifact_id,
+            m_start=m_start,
+            m_end=m_end,
+            method=method,
         ),
     )
 

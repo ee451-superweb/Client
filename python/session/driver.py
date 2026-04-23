@@ -20,6 +20,7 @@ from core.constants import (
     DEFAULT_MULTICAST_TTL,
     DEFAULT_TCP_CONNECT_TIMEOUT,
     DEFAULT_TCP_PORT,
+    METHOD_GEMM,
     METHOD_GEMV,
     METHOD_FREE_CONTENT,
     METHOD_CONV2D,
@@ -344,6 +345,32 @@ def _send_gemv_request(session: SuperWebClientSession, args: argparse.Namespace)
     _print_response(result, args.preview_count)
 
 
+def _send_gemm_request(session: SuperWebClientSession, args: argparse.Namespace) -> None:
+    size = _prompt_size("size [small/mid/large, default large]: ")
+    iteration_count = _prompt_positive_int(
+        f"iteration count [default {args.iteration_count}]: ",
+        default=args.iteration_count,
+    )
+    print(
+        f"sending {METHOD_GEMM} "
+        f"size={size} iteration_count={iteration_count}",
+        flush=True,
+    )
+    result = session.request_gemm(
+        client_name=args.client_name,
+        request_id=_request_id_from_clock(f"gemm-{size}"),
+        size=size,
+        iteration_count=iteration_count,
+        object_id=args.object_id,
+        stream_id=args.stream_id,
+        on_task_accepted=lambda task_id: print(
+            f"CLIENT_REQUEST_OK task_id={task_id} method={METHOD_GEMM} size={size}",
+            flush=True,
+        ),
+    )
+    _print_response(result, args.preview_count)
+
+
 def _send_free_content(session: SuperWebClientSession, args: argparse.Namespace) -> None:
     method = METHOD_FREE_CONTENT
     content = _logged_input("free content [press Enter to cancel]: ")
@@ -396,8 +423,9 @@ def run_interactive_client(
             print("superweb-client menu", flush=True)
             print(f"1. Generate and send {METHOD_GEMV}", flush=True)
             print(f"2. Send {METHOD_CONV2D}", flush=True)
-            print("3. Send free content", flush=True)
-            print("4. Exit", flush=True)
+            print(f"3. Generate and send {METHOD_GEMM}", flush=True)
+            print("4. Send free content", flush=True)
+            print("5. Exit", flush=True)
             choice = _logged_input("> ").strip()
 
             if choice == "1":
@@ -405,13 +433,15 @@ def run_interactive_client(
             elif choice == "2":
                 _send_conv2d_request(session, args)
             elif choice == "3":
-                _send_free_content(session, args)
+                _send_gemm_request(session, args)
             elif choice == "4":
+                _send_free_content(session, args)
+            elif choice == "5":
                 print("bye", flush=True)
                 logger.info("interactive client exited via menu")
                 return 0
             else:
-                print("please choose 1, 2, 3, or 4", flush=True)
+                print("please choose 1, 2, 3, 4, or 5", flush=True)
     except KeyboardInterrupt:
         print("\ninterrupted", flush=True)
         logger.warning("interactive client interrupted by user")

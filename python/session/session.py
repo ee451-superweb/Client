@@ -23,6 +23,7 @@ from core.constants import (
     DEFAULT_TCP_CONNECT_TIMEOUT,
     DEFAULT_TCP_PORT,
     METHOD_FREE_CONTENT,
+    METHOD_GEMM,
     METHOD_GEMV,
     METHOD_CONV2D,
     STATUS_OK,
@@ -40,6 +41,7 @@ from dataset.conv2d import build_conv2d_spec, generate_default_weight_bytes
 from dataset.gemv import normalize_request_size, vector_length_for_size
 from wire.runtime import (
     ClientResponse,
+    GemmRequestPayload,
     GemvRequestPayload,
     MessageKind,
     Conv2dRequestPayload,
@@ -593,6 +595,43 @@ class SuperWebClientSession:
             ),
             iteration_count=iteration_count,
             object_id=object_id,
+            stream_id=stream_id,
+            timestamp_ms=timestamp_ms,
+            decode_output_as_float32=True,
+            on_task_accepted=on_task_accepted,
+        )
+
+    def request_gemm(
+        self,
+        *,
+        client_name: str,
+        request_id: str,
+        size: str = WORKLOAD_SIZE_LARGE,
+        iteration_count: int = 1,
+        object_id: str = "",
+        stream_id: str = "",
+        timestamp_ms: int | None = None,
+        on_task_accepted: Callable[[str], None] | None = None,
+    ) -> RequestResult:
+        """Send one cuBLAS GEMM request; the client supplies no matrix bytes.
+
+        Both A and B are pre-generated on every compute node from fixed seeds
+        keyed by the request size, so the control-plane payload is empty.
+        The only large byte flow is the merged C going back from main to the
+        client (inline when small; artifact when it exceeds max_message_size).
+        """
+        normalized_size = (size or "large").strip().lower() or "large"
+        if normalized_size not in {"small", "mid", "large"}:
+            raise ValueError("gemm size must be 'small', 'mid', or 'large'")
+        resolved_object_id = object_id or f"gemm/{normalized_size}"
+        return self.request_payload(
+            client_name=client_name,
+            request_id=request_id,
+            method=METHOD_GEMM,
+            size=normalized_size,
+            request_payload=GemmRequestPayload(),
+            iteration_count=iteration_count,
+            object_id=resolved_object_id,
             stream_id=stream_id,
             timestamp_ms=timestamp_ms,
             decode_output_as_float32=True,
