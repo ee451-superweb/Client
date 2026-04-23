@@ -16,11 +16,84 @@ Responsibilities:
 
 from __future__ import annotations
 
+import argparse
+import os
 import sys
-from contextlib import nullcontext
 from pathlib import Path
 
-PYTHON_ROOT = Path(__file__).resolve().parent
+_PYTHON_ROOT = Path(__file__).resolve().parent
+
+# --- early -h: serve help before the venv check so it always works -----------
+
+if "-h" in sys.argv or "--help" in sys.argv:
+    if str(_PYTHON_ROOT) not in sys.path:
+        sys.path.insert(0, str(_PYTHON_ROOT))
+
+    from core.constants import (
+        DEFAULT_BUFFER_SIZE,
+        DEFAULT_CLIENT_NAME,
+        DEFAULT_DISCOVERY_ATTEMPTS,
+        DEFAULT_DISCOVERY_PORT,
+        DEFAULT_DISCOVERY_RETRY_DELAY,
+        DEFAULT_DISCOVERY_TIMEOUT,
+        DEFAULT_MULTICAST_GROUP,
+        DEFAULT_MULTICAST_TTL,
+        DEFAULT_TCP_CONNECT_TIMEOUT,
+    )
+    _DEFAULT_VECTOR_SEED = 0x0FEDCBA987654321  # dataset/gemv/spec.py
+
+    _p = argparse.ArgumentParser(description="superweb-client cross-platform interactive launcher")
+    _p.add_argument("host", nargs="?", help="Optional main-node host or IP override.")
+    _p.add_argument("--port", type=int, help="Optional main-node TCP port override.")
+    _p.add_argument("--client-name", default=DEFAULT_CLIENT_NAME, help="Client name sent to the main node.")
+    _p.add_argument("--timeout", type=float, default=DEFAULT_TCP_CONNECT_TIMEOUT, help="Socket timeout in seconds.")
+    _p.add_argument("--preview-count", type=int, default=8, help="How many response floats to preview.")
+    _p.add_argument("--vector-seed", type=lambda raw: int(raw, 0), default=_DEFAULT_VECTOR_SEED, help="Seed for the deterministic 32K request vector.")
+    _p.add_argument("--iteration-count", type=int, default=1, help="How many times the cluster executes the request before responding.")
+    _p.add_argument("--object-id", default="", help="Optional default object id for structured requests.")
+    _p.add_argument("--stream-id", default="", help="Optional default stream id for structured requests.")
+    _p.add_argument("--multicast-group", default=DEFAULT_MULTICAST_GROUP, help="mDNS multicast group.")
+    _p.add_argument("--udp-port", type=int, default=DEFAULT_DISCOVERY_PORT, help="mDNS UDP port.")
+    _p.add_argument("--discovery-timeout", type=float, default=DEFAULT_DISCOVERY_TIMEOUT, help="Seconds to wait for one discovery reply.")
+    _p.add_argument("--discover-attempts", type=int, default=DEFAULT_DISCOVERY_ATTEMPTS, help="How many discovery attempts to make.")
+    _p.add_argument("--retry-delay", type=float, default=DEFAULT_DISCOVERY_RETRY_DELAY, help="Seconds to wait between discovery attempts.")
+    _p.add_argument("--buffer-size", type=int, default=DEFAULT_BUFFER_SIZE, help="UDP receive buffer size.")
+    _p.add_argument("--multicast-ttl", type=int, default=DEFAULT_MULTICAST_TTL, help="mDNS sender TTL.")
+    _p.add_argument("--verbose", action="store_true", help="Write DEBUG-level trace into the per-session client log file.")
+    _p.parse_args(["-h"])  # prints help and exits
+
+# --- self-bootstrap: ensure we're running inside the project venv ------------
+
+def _venv_python(root: Path) -> Path:
+    if sys.platform == "win32":
+        return root / ".venv" / "Scripts" / "python.exe"
+    return root / ".venv" / "bin" / "python"
+
+
+def _using_venv_python(root: Path) -> bool:
+    try:
+        return Path(sys.prefix).resolve() == (root / ".venv").resolve()
+    except OSError:
+        return False
+
+
+if not _using_venv_python(_PYTHON_ROOT):
+    _venv_py = _venv_python(_PYTHON_ROOT)
+    if not _venv_py.exists():
+        print(
+            "bootstrap: virtual environment not found.\n"
+            "Run 'python3 setup.py' first to create it.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    os.execv(str(_venv_py), [str(_venv_py)] + sys.argv)
+
+# --- venv is active from here ------------------------------------------------
+
+from contextlib import nullcontext  # noqa: E402
+
+PYTHON_ROOT = _PYTHON_ROOT
 if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 

@@ -412,10 +412,10 @@ def run_interactive_client(
                 return 0
             else:
                 print("please choose 1, 2, 3, or 4", flush=True)
-    except KeyboardInterrupt:
-        print("\ninterrupted", flush=True)
-        logger.warning("interactive client interrupted by user")
-        return 130
+    except (KeyboardInterrupt, EOFError):
+        print("\nbye", flush=True)
+        logger.warning("interactive client exited via EOF/interrupt")
+        return 0
     except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
         print(f"client session failed: {exc}", flush=True)
         logger.error("interactive client session failed: %s", exc)
