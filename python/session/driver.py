@@ -549,29 +549,38 @@ def run_interactive_client(
             print("7. Exit", flush=True)
             choice = _logged_input("> ").strip()
 
-            if choice == "1":
-                _send_gemv_request(session, args)
-            elif choice == "2":
-                _send_conv2d_request(session, args)
-            elif choice == "3":
-                _send_gemm_request(session, args)
-            elif choice == "4":
-                _send_free_content(session, args)
-            elif choice == "5":
-                _list_download_artifacts()
-            elif choice == "6":
-                _clear_download_artifacts()
-            elif choice == "7":
-                print("bye", flush=True)
-                logger.info("interactive client exited via menu")
-                return 0
-            else:
-                print("please choose 1, 2, 3, 4, 5, 6, or 7", flush=True)
+            # Validation failures (bad size string, non-positive iteration
+            # count, garbled number at a menu prompt) should bounce the user
+            # back to the menu, not tear down the session and force them to
+            # re-run bootstrap. Only genuine session-level failures below
+            # (ConnectionError / OSError / RuntimeError) escape this block.
+            try:
+                if choice == "1":
+                    _send_gemv_request(session, args)
+                elif choice == "2":
+                    _send_conv2d_request(session, args)
+                elif choice == "3":
+                    _send_gemm_request(session, args)
+                elif choice == "4":
+                    _send_free_content(session, args)
+                elif choice == "5":
+                    _list_download_artifacts()
+                elif choice == "6":
+                    _clear_download_artifacts()
+                elif choice == "7":
+                    print("bye", flush=True)
+                    logger.info("interactive client exited via menu")
+                    return 0
+                else:
+                    print("please choose 1, 2, 3, 4, 5, 6, or 7", flush=True)
+            except ValueError as exc:
+                print(f"invalid input: {exc}", flush=True)
+                logger.warning("input validation failed: %s", exc)
     except (KeyboardInterrupt, EOFError):
         print("\nbye", flush=True)
         logger.warning("interactive client exited via EOF/interrupt")
         return 0
-    except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
+    except (OSError, RuntimeError, ConnectionError) as exc:
         print(f"client session failed: {exc}", flush=True)
         logger.error("interactive client session failed: %s", exc)
         return 1
