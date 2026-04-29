@@ -13,10 +13,14 @@ build/
 develop-eggs/
 dist/
 downloads/
-download/*
-!download/.gitkeep
-logs/*
-!logs/.gitkeep
+# Python-end runtime artifact and log dirs (auto-created at runtime).
+# WinUI3's download/ lands next to the .exe inside bin/ or dist/app/, both
+# covered by the Windows-native build-output block below. iOS downloads
+# live in the app sandbox, outside the repo.
+python/download/*
+!python/download/.gitkeep
+python/logs/*
+!python/logs/.gitkeep
 eggs/
 .eggs/
 lib/
@@ -36,7 +40,7 @@ MANIFEST
 #  before PyInstaller builds the exe, so as to inject date/other infos into it.
 *.manifest
 *.spec
-!frontend/windows_winui3/app.manifest
+!windows_native/winui3/app.manifest
 
 # Installer logs
 pip-log.txt
@@ -208,13 +212,10 @@ cython_debug/
 .cursorindexingignore
 
 # Windows-native client build outputs
-backend/windows_native/build/
-backends/windows/native/build/
-native/windows/build/
-windows/build/
-frontend/windows_winui3/bin/
-frontend/windows_winui3/dist/
-frontend/windows_winui3/obj/
+windows_native/backend/build/
+windows_native/winui3/bin/
+windows_native/winui3/dist/
+windows_native/winui3/obj/
 *.obj
 *.pdb
 *.ilk
@@ -223,12 +224,10 @@ frontend/windows_winui3/obj/
 *.dll
 
 # iOS client generated files
-frontend/ios/.bridge.pid
-frontend/ios/.bridge.log
-frontend/ios/build/
-frontend/ios/build-native/
-frontend/ios/build-device/
-frontend/ios/SuperWebClientIOS.swiftpm/.swiftpm/
+ios/build/
+ios/build-native/
+ios/build-device/
+ios/SuperWebClientIOS.swiftpm/.swiftpm/
 
 # Marimo
 marimo/_static/
